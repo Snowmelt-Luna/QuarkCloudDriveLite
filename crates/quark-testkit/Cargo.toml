@@ -1,0 +1,19 @@
+[package]
+name = "quark-testkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axum.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "fs", "io-util", "sync", "time", "net", "signal"] }
+serde.workspace = true
+serde_json.workspace = true
+bytes.workspace = true
+
+[dev-dependencies]
+quark-protocol = { path = "../quark-protocol" }
+quark-core = { path = "../quark-core" }
+quark-store = { path = "../quark-store" }
+sha2.workspace = true
+reqwest.workspace = true

@@ -1,0 +1,17 @@
+[package]
+name = "quark-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+keyring.workspace = true
+chacha20poly1305.workspace = true
+argon2.workspace = true
+base64.workspace = true
+rand.workspace = true

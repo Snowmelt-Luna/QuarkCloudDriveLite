@@ -1,0 +1,148 @@
+# 夸克网盘 Lite（Quark Cloud Drive Lite）项目大纲（v1 定稿）
+
+> 面向普通用户的三端桌面客户端（Tauri 2 + React/TS + Rust），自研夸克网盘，只做"存储 + 传输"及其必要扩展，去掉官方客户端的 AI、学习、视频、活动、广告等臃肿模块。
+
+## 1. 已确认决策
+
+| 项 | 决策 |
+|---|---|
+| 产品形态 | 桌面 GUI（不交付独立 CLI；`quark-cli` 仅作内部协议探针/验收工具，不打包给用户） |
+| GUI 技术栈 | Tauri 2 + React 19 + TypeScript + Vite + 纯 CSS 设计令牌（Windows 11 Fluent 风格 · 月光紫强调色） |
+| 目标平台 | Windows + macOS + Linux 三端 |
+| 界面风格 | Windows 11 资源管理器范式（自绘标题栏 + 多标签页 + 单层命令栏 + 地址栏 + 导航窗格 + 状态栏）；深 / 浅 / 跟随系统主题；紧凑 / 标准密度 |
+| 首版范围 | 存储 + 传输 + 回收站 + 分享转存/创建 + 双向同步 + 隐私空间 + 在线预览（常规媒体 + PDF） |
+| 登录方式 | 扫码登录 + Cookie 导入（备用，已验证）；账号密码无原生接口，不做；实测网页版 Cookie（含 `__pus` + `__puus`）可直接上传下载 |
+| 凭据存储 | 系统钥匙串（Windows Credential Manager / macOS Keychain / Linux Secret Service），无桌面环境时降级本地加密文件 |
+| 在线预览 | 图片、音频、视频、文本/Markdown/代码、PDF；Office 仅显示元信息不解析 |
+| 同步策略 | 手动/定时触发；冲突保留两份并提示 |
+| 合规 | 仅个人账号文件管理，不绕过限速、会员、付费能力与人机校验；不复制 GPL 代码 |
+
+## 2. Workspace 结构
+
+```
+QuarkCloudDriveLite/
+├─ Cargo.toml                 # Rust workspace
+├─ crates/
+│  ├─ quark-protocol/         # 夸克 HTTP 协议：登录/Cookie 轮换/文件 API/上传 OSS/下载 CDN/分享/隐私空间
+│  ├─ quark-core/             # 领域模型 + 传输引擎 + 同步引擎：调度、分片、重试、限速、断点、冲突
+│  ├─ quark-store/            # SQLite（任务/分片/同步对/设置/目录缓存）+ 凭据存储（keyring + 加密降级）
+│  ├─ quark-testkit/          # 本地假夸克 API + 假 OSS + 假 CDN，无账号跑集成测试
+│  └─ quark-cli/              # 内部协议探针/验收工具（quark-probe）
+├─ apps/
+│  └─ desktop/                # Tauri 2 壳 + React/TS 前端
+│     ├─ src/                 # 前端页面与组件
+│     └─ src-tauri/           # Rust 命令层：仅 IPC 转发，业务在 crates
+└─ docs/                      # PLAN.md、协议笔记、验收清单
+```
+
+## 3. 功能模块
+
+### 3.1 登录与账号
+- 二维码登录：`uop.quark.cn/cas/ajax/getTokenForQrcodeLogin` → 渲染二维码 → 每 2s 轮询 `getServiceTicketByQrcodeToken` → 换 HttpOnly Cookie。
+- Cookie 导入（备用，已真账号验证）：从浏览器复制网页会话 Cookie（必须含 `__pus` 与 `__puus`），校验通过后登录。
+- 正式版不提供手机验证码 / WebView 入口；会话失效时回到登录页重新扫码或导入。
+- 会话持久化、启动自动恢复、`__puus` 轮换写回、失效重新登录且不清空传输队列。
+- 退出登录清理钥匙串与内存会话。
+
+### 3.2 文件管理
+- 目录列表（分页/排序/面包屑）、新建文件夹、重命名、删除/移动/复制。
+- 回收站：列表、恢复、彻底删除、清空。
+- 搜索（关键词/类型筛选）、文件详情（大小、修改时间、fid、路径）。
+- 多选、拖拽上传、右键菜单。
+
+### 3.3 传输中心
+- 上传：MD5 + SHA1 预检 → 秒传判断 → 分片直传 OSS → 完成合并；分片级重试与完成阶段重试。
+- 下载：取下载信息 → 多连接 Range 分片 → 直链过期自动刷新 → 断点续传 → 完成后校验。
+- 任务队列：进度/速度/剩余时间、暂停/继续/取消/重试、清空记录。
+- SQLite 持久化，重启自动恢复未完成任务。
+- 设置：下载目录、同时任务数、单文件连接数、全局限速（默认保守：2 任务、3 连接）。
+
+### 3.4 分享
+- 解析分享链接 + 提取码，查看分享目录、选择性转存到指定目录。
+- 创建自己的分享（文件/目录、有效期、提取码）、分享列表、取消分享。
+
+### 3.5 双向同步
+- 建立"本地目录 ↔ 网盘目录"同步对。
+- 手动"立即同步" + 定时扫描间隔。
+- 冲突保留两份（重命名副本）并在界面提示。
+- 同步记录、失败项重试。
+
+### 3.6 隐私空间
+- 独立密码解锁、独立内存会话、锁定即清内存。
+- 浏览、上传、下载、移动；离开页面取消正在进行的隐私传输且不写 SQLite。
+- 隐私令牌只发给隐私 API。
+
+### 3.7 在线预览
+- 图片查看器、音视频播放器（直链/代理流）、文本/代码/Markdown、PDF。
+- Office 仅显示文件信息与"下载打开"。
+
+### 3.8 设置与体验
+- Windows 11 Fluent 风格界面（月光紫强调色）；深 / 浅 / 跟随系统三种主题；紧凑 / 标准两档密度；可折叠导航窗格。
+- 默认下载目录（可选择、可打开）、同时任务数、单连接数、全局限速、快捷键表、账号刷新、数据目录展示与打开、关于信息。
+- 开机自启、自动更新暂未纳入正式版。
+
+## 4. 里程碑
+
+| 阶段 | 内容 | 验收 |
+|---|---|---|
+| M0 地基 | workspace、错误体系、testkit 假服务、协议探针 | `cargo test` 全绿，假服务跑通 ls/上传/下载 |
+| M1 协议与登录 | 扫码/短信/WebView 会话三路探测，确定可下载会话形态；Cookie 轮换与持久化 | 真账号登录成功，`member`/`ls` 与网页端一致 |
+| M2 核心存储 | 文件 CRUD、搜索、回收站、容量信息 + Rust 命令 | 假服务 + 真账号双向验收 |
+| M3 传输引擎 | 上传全链路（含秒传）、下载多连接 + 断点 + 校验、任务持久化 | 大文件中断恢复，SHA256 一致 |
+| M4 桌面端框架 | Tauri 2 壳、登录页、可折叠侧边栏主布局、文件页、传输中心 | 三端 `tauri build` 出包，基础流程可用 |
+| M5 扩展功能 | 分享转存/创建、双向同步、隐私空间、在线预览 | 各功能验收清单逐项通过 |
+| M6 打磨发布 | 钥匙串接入、主题细化、错误提示、安装包/签名说明、风控调优 | 三端安装包构建通过 |
+| v1.0.0 正式版 | 去除演示数据、主题跟随系统、容量刷新、系统打开集成、文档与版本定稿 | 构建 / 测试 / 无头界面回归通过（2026-12-23） |
+
+## 5. 关键风险与对策
+
+1. **登录会话类型**：扫码（UOP CAS）会话可能无法通过下载 CDN 的鉴权回调（quark-netdisk-cli 实测；与 QuarkDrive 项目结论冲突）。M1 第一件事用真账号验证；兜底 = 内嵌 WebView 网页登录提取 Cookie。
+2. **账号密码登录无原生接口**：不做，改用扫码 + 短信 + WebView。
+3. **短信登录可能触发滑块/人机校验**：出现即引导 WebView，不绕过。
+4. **接口随时变更**：端点集中定义在 `quark-protocol::endpoints`；错误码显式返回，不静默失败。
+5. **风控**：默认低并发、指数退避、失败熔断；不绕过会员限速或付费能力。
+6. **隐私空间接口独立**：单独 token，不写库、不落日志。
+7. **三端构建**：Linux 需 WebKitGTK 等系统依赖；Windows 建议 MSVC 工具链出正式包，CI 矩阵后置。
+
+## 6. 参考项目（仅作协议与设计参考，代码自研）
+
+- libquarkpan / quarkpan-rs（GPL-3.0）：https://github.com/niuhuan/quarkpan-rs/
+- QuarkDrive（MIT）：https://github.com/xingzhe11011/quark-drive/
+- quark-netdisk-cli（MIT）：https://www.npmjs.com/package/quark-netdisk-cli
+- pan-dl 阶段三方案（登录链路实测）：https://github.com/zhengyuechushi/pan-dl
+
+## 7. 协议要点速查（2026-12-22 真账号实测校准）
+
+- 业务 API 域：`https://drive-pc.quark.cn`，路径前缀 `/1/clouddrive/`，公共参数 `pr=ucpro&fr=pc`；请求需带浏览器 UA 与 `Referer: https://pan.quark.cn/`。
+- 登录域：`https://uop.quark.cn/cas/ajax/*`（取 token / 换 ticket）、`https://pan.quark.cn/account/info?st=...&lw=scan`。
+- 关键 Cookie：`__pus`（主凭证，必须）`__puus`（轮换）`__kps` `__uid` `__kp` `__ktd`。实测缺 `__pus` 时业务接口返回 `401 / 31001 require login [guest]`，`/account/info` 返回 `{"success":true,"data":{}}`。
+- `GET /member` 实测：`data.member_type`（如 `SUPER_VIP`）、`data.total_capacity`、`data.use_capacity`，时间戳为毫秒。协议层已把 `total_capacity` 映射为 `capacity`。
+- `GET /file/sort?pdir_fid=&_page=&_size=&_fetch_total=1&_sort=file_type:asc,updated_at:desc` 实测：条目在 `data.list`；**总数在顶层 `metadata._total`**；`created_at`/`updated_at` 为毫秒（协议层归一化为秒）；`format_type` 为 MIME（如 `application/zip`，目录为空串）；列表项不带 `md5/sha1`。
+- `POST /file/download`（**不是 GET**）请求体 `{"fids":["<fid>"]}`，返回 `data` 为入口数组（`fid` / `file_name` / `size` / `download_url` / `md5` / `range_size`）。直链域如 `dl-pc-zb.pds.quark.cn`。
+- 下载鉴权实测：网页版 Cookie（同时含 `__pus` 与 `__puus`）直连 CDN 返回 200/206；61 KB 文件完整下载 sha256 一致；本地截断到 10000 字节后再次入队，Range 续传成功且 sha256 一致。
+- 目录写操作实测（2026-12-22，测试数据已删除）：
+  - 建目录 `POST /file` body `{pdir_fid, file_name, dir_path:"", dir_init_lock:false}` → `data.fid`。
+  - 重命名 `POST /file/rename?pr=ucpro&fr=pc&uc_param_str=` body `{fid, file_name}`。
+  - 删除 `POST /file/delete` body `{action_type:2, exclude_fids:[], filelist:[...]}`（服务端移入回收站，不直接物理删除）。
+- 上传实测（2026-12-22，677 字节文本完整走通）：
+  1. `POST /file/upload/pre` body `{file_name, size, pdir_fid, format_type, ccp_hash_update:true, l_created_at, l_updated_at(ms), dir_name:"", parallel_upload:false}` → `data:{finish, fid, task_id, upload_id, upload_url, obj_key, bucket, format_type, auth_info, callback:{callbackUrl, callbackBody}}`，`metadata.part_size`（实测 4194304）。
+  2. `POST /file/update/hash` body `{md5, sha1, task_id}` → `data.finish`（true 即秒传，无需分片）。
+  3. 每个分片：`POST /file/upload/auth` body `{auth_info, auth_meta, task_id}` → `data.auth_key`；`auth_meta` 为 OSS 签名串（PUT + mime + httpdate + `x-oss-date` + `x-oss-user-agent` + `/{bucket}/{obj_key}?partNumber=&uploadId=`）；`PUT https://{bucket}.{host}/{obj_key}?partNumber=&uploadId=`，带 `Authorization` / `Content-Type` / `x-oss-date` / `x-oss-user-agent`，响应头 `ETag`。
+  4. 合并：`POST /file/upload/auth` 用 POST+XML+Content-MD5+`x-oss-callback` 的 auth_meta 取 auth_key，再 `POST https://{bucket}.{host}/{obj_key}?uploadId=` 发 `CompleteMultipartUpload` XML。
+  5. `POST /file/upload/finish` body `{obj_key, task_id}`。
+  - **关键坑**：`upload_url` 返回 `http://pds.quark.cn`（内网地址无法直连），真实上传域为 `https://{bucket}.pds.quark.cn/{obj_key}`（bucket 如 `ul-sz`）。
+  - 实测结果：上传后目录可见、大小一致、下载回读 sha256 一致；重复上传同名文件会生成 `名称(1).txt`，不覆盖。
+- 上述端点均为实测/第三方归纳，官方可能随时调整；所有请求/响应必须经 `quark-testkit` 假服务契约测试，真实接口变更时同步更新本文件。
+
+## 8. 正式版交付记录（v1.0.0，2026-12-23）
+
+- **UI/UX 完全重写**：旧版页面与 1,589 行 `styles.css` 全部删除，按 Windows 11 资源管理器范式重建为 `theme / ui / shell / features / lib` 分层；移除 Tailwind CSS；无头 Chrome + CDP 交互回归覆盖主页、目录树、文件视图、详情 / 预览窗格、标签页、六个功能页、主题切换。
+- **v1.0.0 打磨**：
+  - 删除 `lib/mock.ts` 及全部演示 / 浏览器预览分支；浏览器直接打开显示「请在桌面端运行」引导页；生产构建不含演示数据。
+  - 新增命令 `refresh_account`、`download_dir`、`open_download_dir`、`open_in_system`；`app_info` 返回 `data_dir` 与「正式版」标识。
+  - 传输完成 / 文件增删复制后自动刷新容量；设置页支持刷新账号、打开下载目录与数据目录。
+  - 主题支持跟随系统（监听 `prefers-color-scheme`），设置页三档切换；标题栏保留深浅一键切换。
+  - 传输页已完成下载支持「打开文件 / 在文件夹中显示」；命令栏「…」增加「打开下载目录」。
+  - 版本号统一为 1.0.0（Cargo workspace / src-tauri / Tauri 配置 / 前端包）。
+- **清理**：本地测试用 Cookie 文件与验证临时文件已删除；该账号上的测试目录 / 文件已全部删除并彻底清理（回收站原有条目未动）。
+- **仍未校准**：`/share/*` 分享接口路径（社区归纳，未真账号二次验证）；隐私空间为本地独立密码 + 独立目录方案；三端 GitHub Actions 构建尚待远端首次运行。

@@ -1,0 +1,34 @@
+# Rust
+/target/
+/apps/desktop/src-tauri/target/
+**/*.rs.bk
+
+# 前端
+/apps/desktop/node_modules/
+/apps/desktop/dist/
+/apps/desktop/src-tauri/gen/
+
+# 运行数据与日志
+*.db
+*.db-wal
+*.db-shm
+.work_*.log
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 本机会话 Cookie（绝不入库）
+my-cookie.txt
+my-cookie*.txt
+
+# 便携模式数据与凭据降级文件
+portable.flag
+/apps/desktop/src-tauri/credentials.json
+*.qdrpart
+
+# 本地 UI 验证临时目录（截图 / CDP profile）
+.work-shots/
+
+# 本地项目记忆与工具数据（不公开）
+.workbuddy/

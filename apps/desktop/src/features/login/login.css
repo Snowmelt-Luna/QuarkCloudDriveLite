@@ -1,0 +1,257 @@
+/* 登录页：Fluent 居中卡片（扫码登录 + Cookie 导入） */
+
+.login-view {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  padding: 24px;
+  overflow: auto;
+  background: var(--bg-window);
+}
+
+.login-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 408px;
+  padding: 24px 26px 18px;
+  border-radius: 10px;
+  background: var(--bg-layer);
+  box-shadow: var(--shadow-8);
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.login-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--accent), #a184fb);
+  color: #fff;
+  box-shadow: var(--shadow-2);
+  flex-shrink: 0;
+}
+
+.login-brand-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.login-brand-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.login-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.login-desc {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.login-tabs {
+  display: flex;
+  gap: 2px;
+  margin-top: 16px;
+  padding: 3px;
+  border-radius: 6px;
+  background: var(--bg-surface);
+}
+
+.login-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: 1;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  color: var(--text-2);
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.login-tab:hover {
+  color: var(--text);
+}
+
+.login-tab[data-active] {
+  background: var(--bg-layer);
+  color: var(--text);
+  font-weight: 500;
+  box-shadow: var(--shadow-2);
+}
+
+.login-tab-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.login-qr-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 18px;
+}
+
+.login-qr-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 196px;
+  height: 196px;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid var(--stroke);
+  overflow: hidden;
+}
+
+.login-qr-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.login-qr-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px;
+  text-align: center;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #57606a;
+}
+
+.login-qr-placeholder b {
+  font-size: 12.5px;
+  color: #1f2328;
+}
+
+
+.login-qr-expired {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background: rgba(0, 0, 0, 0.68);
+  color: #fff;
+  font-size: 12px;
+}
+
+.login-qr-expired b {
+  color: #c9b8ff;
+}
+
+.login-qr-status {
+  margin-top: 12px;
+  text-align: center;
+}
+
+.login-qr-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.login-qr-hint {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.login-actions {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  margin-top: 16px;
+}
+
+.login-actions .btn {
+  flex: 1;
+}
+
+.login-cookie-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.login-cookie-input {
+  min-height: 104px;
+  font-size: 11px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.login-cookie-submit {
+  width: 100%;
+}
+
+.login-cookie-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+.login-foot {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--stroke);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+.login-foot svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--accent-text);
+}
+
+.login-legal {
+  max-width: 460px;
+  font-size: 11px;
+  text-align: center;
+  color: var(--text-3);
+}

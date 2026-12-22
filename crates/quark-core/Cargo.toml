@@ -1,0 +1,23 @@
+[package]
+name = "quark-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quark-protocol = { path = "../quark-protocol" }
+quark-store = { path = "../quark-store" }
+tokio.workspace = true
+tokio-util.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+bytes.workspace = true
+md-5.workspace = true
+sha1.workspace = true
+hex.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "fs", "io-util", "sync", "time"] }
