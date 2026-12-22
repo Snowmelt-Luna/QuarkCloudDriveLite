@@ -1,165 +1,210 @@
-# 夸克网盘 Lite（Quark Cloud Drive Lite）
+<div align="center">
+  <img src="docs/screenshots/banner.png" alt="夸克网盘 Lite — Quark Cloud Drive Lite" width="100%" />
+</div>
 
-以"存储 + 传输"为核心的第三方夸克网盘桌面客户端（Rust 自研重写版），面向普通用户，剔除官方客户端中的 AI、学习、视频、活动、广告等模块。
+<div align="center">
 
-- **当前版本**：v1.0.0 正式版（Windows / macOS / Linux）
-- **技术栈**：Rust（workspace 核心库）+ Tauri 2 + React 19 + TypeScript + Vite + 纯 CSS 设计令牌（Windows 11 Fluent 风格 · 月光紫强调色）
-- **许可证**：MIT（见 [LICENSE](LICENSE)）
-- 完整路线图与协议实测记录见 [docs/PLAN.md](docs/PLAN.md)
+[![Version](https://img.shields.io/badge/version-v1.0.0-8B6DF2?style=flat-square)](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/releases)
+[![License](https://img.shields.io/badge/license-MIT-2F9E6E?style=flat-square)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4C566A?style=flat-square)](#下载安装)
+[![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app)
+[![Rust](https://img.shields.io/badge/core-Rust-DEA584?style=flat-square&logo=rust&logoColor=white)](crates/)
 
-## 功能特性
+</div>
 
-| 模块 | 能力 |
-|---|---|
-| 登录与账号 | 内置扫码登录（夸克 App 扫码，2 秒轮询，过期点击刷新）；Cookie 导入（备用）；会话写入系统钥匙串（不可用时降级 Argon2id + XChaCha20-Poly1305 加密文件）；启动自动校验与恢复会话；`__puus` 轮换写回；退出登录清理本机凭据 |
-| 文件管理 | 目录浏览（面包屑 / 历史前进后退 / 目录树懒加载）、详细信息 / 列表 / 平铺三种视图、表头排序（文件夹置顶、中文拼音）、新建文件夹、`F2` 行内重命名、删除（移入回收站）、移动到 / 复制到（目录选择器）、属性面板、当前目录筛选与全盘搜索（服务端检索） |
-| 回收站 | 列表、多选恢复、彻底删除（二次确认）、清空回收站、搜索过滤 |
-| 传输中心 | 上传：预检 → 秒传校验 → 分片上传（OSS）→ 完成合并；下载：大文件（≥1 MiB）多连接 Range 并行、直链过期刷新、断点续传；任务队列（同时任务数 1–8）、全局限速、暂停 / 继续 / 取消 / 重试失败 / 清除已完成；实时速度与剩余时间；已完成下载可一键打开文件或在文件夹中定位；SQLite 持久化与重启自动恢复 |
-| 文件夹与批量 | 递归上传本地文件夹、递归下载远端文件夹、批量下载 / 删除 / 移动 / 复制 |
-| 分享 | 解析分享链接并选择性转存；从根目录勾选创建分享（有效期、提取码）；我的分享记录与取消分享 |
-| 双向同步 | 本地目录 ↔ 网盘目录同步对；手动「立即同步」或定时扫描；冲突保留两份（远端版本另存 `*.conflict-remote-时间` 副本）；同步报告 |
-| 隐私空间 | 独立密码（Argon2 哈希仅存本机）；解锁态仅存内存，离开页面自动锁定；锁定会取消并清理隐私传输任务；首次使用自动建立网盘 `/隐私空间` 目录 |
-| 在线预览 | 图片、视频、音频、PDF、文本 / Markdown / 代码（≤12 MiB，`preview_blob`）；Office 与压缩包提示下载后打开 |
-| 界面与交互 | Windows 11 资源管理器范式：自绘标题栏 + 多标签页、单层上下文命令栏、地址栏 + 搜索框、左侧导航窗格（快速访问 / 网盘目录树 / 云盘工具 / 容量与账号）、右侧详细信息 / 预览窗格、状态栏；完整快捷键（`Ctrl+T/W/Tab/1..9`、`Ctrl+L`、`Ctrl+F`、`Ctrl+Shift+N`、`Ctrl+A/C/X/V`、`F2`、`Delete`、`Alt+Enter`、`Alt+P`、`Alt+Shift+P`、`Alt+↑`、`Backspace`、`Alt+←/→`、`F5`、`Esc`）；深 / 浅 / 跟随系统三种主题；紧凑 / 标准两档密度 |
-| 系统集成 | 系统文件选择框；系统默认程序打开本地文件 / 目录；打开下载目录与数据目录；便携模式（exe 同目录存在 `portable.flag` 时数据落到 `data/`）；启动时自动迁移旧品牌数据目录 |
+**夸克网盘 Lite** 是一个只保留「存储 + 传输」的第三方夸克网盘桌面客户端。没有 AI 弹窗、没有视频流、没有学习频道、没有活动广告——打开就是你的文件。
 
-## 项目结构
+- **像资源管理器一样顺手**：多标签页、地址栏面包屑、命令栏、目录树、右键菜单，双击打开、`F2` 重命名、`Delete` 删除，快捷键不用重新学。
+- **传输能力完整**：上传秒传、大文件多连接并行下载、断点续传、任务队列、实时速度与剩余时间、重启自动恢复。
+- **该有的都有**：回收站、全盘搜索、移动 / 复制、分享转存、双向同步、隐私空间、图片 / 音视频 / PDF / 文本在线预览。
+- **干净、透明、克制**：登录态只存在系统钥匙串，只访问夸克自有域名，不绕过会员、限速、付费能力与人机校验。
 
-```
-QuarkCloudDriveLite/
-├─ Cargo.toml                     # Rust workspace（1.0.0）
-├─ crates/
-│  ├─ quark-protocol/             # 夸克 HTTP 协议：端点、Cookie 会话、模型、扫码登录、上传/下载/分享
-│  ├─ quark-core/                 # 传输引擎（队列/并发/限速/断点/并行下载/重试/事件）、哈希、同步冲突规划
-│  ├─ quark-store/                # SQLite（任务/设置/同步对/分享）+ 钥匙串/加密文件凭据
-│  ├─ quark-testkit/              # 本地假夸克 API/OSS/CDN + 端到端契约测试
-│  └─ quark-cli/                  # 内部协议探针 quark-probe（不随桌面端分发）
-├─ apps/desktop/
-│  ├─ src/                        # 前端：theme / ui / shell / features / lib（无 Tailwind，纯 CSS 令牌）
-│  └─ src-tauri/                  # Tauri 2 命令层（57 个命令，仅做 IPC 与状态管理）
-├─ .github/workflows/             # ci.yml（质量门禁）+ release.yml（三端构建与发布）
-└─ docs/PLAN.md                   # 项目大纲、里程碑与协议实测记录
-```
+> [!TIP]
+> 不想看文档，只想马上用？到 **[Releases](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/releases)** 下载安装包或 Windows 绿色便携版，打开后用夸克 App 扫码即可登录。
 
-## 快速开始
+---
 
-### 核心库测试（无需真实账号）
+## 下载安装
 
-```bash
-cargo test --workspace
-```
+前往 **[Releases 页面](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/releases/latest)** 选择适合你系统的版本：
 
-通过 `quark-testkit` 本地假服务覆盖：扫码登录换 Cookie、未登录鉴权失败、目录增删改查、分片上传、秒传、下载、Range 断点续传、多连接并行下载、全盘搜索、移动、复制、回收站列表/恢复/彻底删除等 24 个测试。
+| 你的设备 | 推荐下载 | 说明 |
+|---|---|---|
+| Windows 10 / 11 x64 | **安装版**：`QuarkCloudDriveLite_*_x64-setup.exe` 或 `.msi` | 一路下一步安装；依赖系统自带的 WebView2 运行时 |
+| Windows 10 / 11 x64 | **绿色便携版**：`QuarkCloudDriveLite_*_windows-x64_portable.zip` | 解压即用；数据保存在程序旁的 `data\` 文件夹，可整体拷进 U 盘 |
+| macOS（Apple 芯片） | `*.dmg`（aarch64） | M1 / M2 / M3 / M4 选择这一版本；首次打开请右键 →「打开」 |
+| macOS（Intel 芯片） | `*.dmg`（x64） | 2020 年及更早的 Intel Mac 选择这一版本 |
+| Linux x64 | `.AppImage` 或 `.deb` | AppImage 下载后添加可执行权限即可运行 |
 
-### 桌面端开发与打包
+> [!NOTE]
+> 安装包目前**未做代码签名**：Windows 若出现 SmartScreen 提示，点「更多信息 → 仍要运行」；macOS 首次打开请右键选择「打开」。绿色便携版压缩包旁附有 `.sha256` 可用于校验。
 
-```bash
-cd apps/desktop
-npm install
-npm run tauri dev    # 启动桌面窗口（需要系统 WebView2 与 Rust 工具链）
-npm run tauri build  # 产出当前平台安装包
-```
+更详细的安装步骤（含 WebView2 缺失、便携版迁移等）见 **[安装与使用指南](docs/USER_GUIDE.md#安装与启动)**。
 
-> 正式版仅支持桌面容器运行：直接 `npm run dev` 并用浏览器打开只会看到「请在桌面客户端中运行」提示页，不再提供演示数据或浏览器预览模式。
+---
 
-### 手工启动假夸克服务
+## 界面预览
 
-```bash
-cargo run -p quark-testkit --bin fake_server
-```
+<div align="center">
+  <img src="docs/screenshots/preview.jpg" alt="全部文件 + 在线预览窗格" width="100%" />
+  <sub>全部文件：详细信息视图 + 右侧在线预览窗格，双击即可预览</sub>
+</div>
 
-终端会输出假服务地址、测试票据与测试 Cookie，可用 `quark-probe` 对接：
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/home.jpg" alt="主页"><br><sub><b>主页</b>：快速访问、最近文件与常用操作</sub></td>
+<td width="50%"><img src="docs/screenshots/transfer.jpg" alt="传输中心"><br><sub><b>传输中心</b>：实时速度、剩余时间、队列与批量控制</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/settings.jpg" alt="设置"><br><sub><b>设置</b>：主题跟随系统、下载目录、并发与限速</sub></td>
+<td width="50%"><img src="docs/screenshots/files-light.jpg" alt="浅色主题"><br><sub><b>浅色主题</b>：深色 / 浅色 / 跟随系统三档切换</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/login.jpg" alt="扫码登录"><br><sub><b>登录</b>：内置二维码，手机夸克 App 扫一扫</sub></td>
+<td width="50%"><img src="docs/screenshots/recycle.jpg" alt="回收站"><br><sub><b>回收站</b>：误删文件可恢复，也可彻底清空</sub></td>
+</tr>
+</table>
 
-```bash
-cargo run -p quark-cli -- --api-base http://127.0.0.1:<port> --cookie 'test-cookie' ls
-```
+---
 
-## 下载与发布
+## 功能一览
 
-GitHub Releases 提供以下产物（由 `.github/workflows/release.yml` 在推送 `v*` 标签或手动触发时自动构建，先生成 draft Release 供检查后发布）：
+| | 功能 | 能做什么 |
+|---|---|---|
+| 📁 | **文件管理** | 详细信息 / 列表 / 平铺三种视图，文件夹置顶与中文拼音排序；新建文件夹、重命名、删除、移动、复制到任意目录；查看属性（大小、时间、MD5 等） |
+| 🔍 | **全盘搜索** | 搜索框一键在「当前目录筛选」与「全盘搜索」间切换，跨目录找文件，按类型筛选、滚动加载更多 |
+| ⬆️ | **上传** | 选择文件或整个文件夹上传（自动在网盘里建好目录结构）；相同内容秒传；分片上传可重试；同名文件不覆盖，自动生成 `名称(1)` |
+| ⬇️ | **下载** | 单文件、批量文件、整个文件夹下载；大文件自动 3 连接并行；断点续传、直链过期自动换链；完成后可一键「打开文件」或「在文件夹中显示」 |
+| 🚀 | **传输中心** | 任务队列（同时运行 1–8 个任务）、全局限速、实时速度与剩余时间；全部暂停 / 恢复 / 重试失败 / 清除已完成；关掉应用再打开自动续传 |
+| 🗑️ | **回收站** | 删除先进入回收站，可多选恢复原位置、彻底删除或一键清空 |
+| 🖼️ | **在线预览** | 图片、视频、音频、PDF、文本 / Markdown / 代码直接看（≤12 MB）；侧边预览窗格不打断浏览 |
+| 🔗 | **分享** | 粘贴别人的分享链接 + 提取码，勾选文件转存到自己的网盘；也能从根目录勾选文件创建分享（有效期、提取码） |
+| 🔄 | **双向同步** | 把本地文件夹和网盘目录配成一对，手动或定时同步；两边内容不同时自动保留两份，不会静默覆盖 |
+| 🔒 | **隐私空间** | 独立密码解锁，解锁状态只存在内存里；离开页面自动上锁并清理隐私传输任务 |
+| 🎨 | **界面与主题** | Windows 11 Fluent 风格 + 月光紫强调色；深色 / 浅色 / 跟随系统；紧凑 / 标准两种密度 |
+| 💻 | **系统集成** | 系统文件选择框、系统默认程序打开文件、打开下载目录与数据目录；绿色便携模式；旧版本数据自动迁移 |
 
-| 平台 | 产物 |
-|---|---|
-| Windows x64 | NSIS 安装包（`.exe`）、MSI、绿色便携版 `QuarkCloudDriveLite_<版本>_windows-x64_portable.zip`（含 `portable.flag` 与 `README.txt`，附 `.sha256`） |
-| macOS | Apple Silicon（arm64）与 Intel（x64）各自的 `.dmg` |
-| Linux x64 | `.AppImage` 与 `.deb` |
+---
 
-**Windows 绿色便携版**：解压到可写目录后双击 `QuarkCloudDriveLite.exe`；数据（SQLite、设置、下载、凭据降级文件）保存在同目录 `data/`，可整体拷贝到 U 盘；依赖系统 WebView2 运行时（Windows 11 / 已更新的 Windows 10 自带）。
+## 三分钟上手
 
-**未签名提示**：当前安装包未做代码签名，Windows SmartScreen 需点「更多信息 → 仍要运行」，macOS 首次打开需右键「打开」。
+1. **安装并启动**：从 [Releases](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/releases/latest) 下载对应版本并打开。
+2. **登录**：用手机夸克 App 扫描窗口里的二维码并确认；也可以在「Cookie 导入」中粘贴网页会话 Cookie（备用方案）。
+3. **开始使用**：
+   - 把本地文件 / 文件夹**直接拖进窗口**，就会上传到当前文件夹；
+   - 双击文件夹进入，双击可预览的文件打开右侧预览窗格，其他文件会自动加入下载队列；
+   - 选中条目后按 `F2` 重命名、`Delete` 移到回收站，或在右键菜单里移动 / 复制 / 查看属性。
 
-### 发版流程
+> [!IMPORTANT]
+> 第一次使用请先看 **[使用指南](docs/USER_GUIDE.md)**，里面有每个页面、每种操作和常见提示的完整说明。
 
-```bash
-# 首次上传仓库
-git init && git add -A && git commit -m "chore: initial commit"
-git remote add origin https://github.com/<you>/QuarkCloudDriveLite.git
-git push -u origin main
+---
 
-# 发版：更新版本号（Cargo.toml / apps/desktop/src-tauri/Cargo.toml / apps/desktop/package.json / tauri.conf.json）并提交后
-git tag v1.0.0 && git push origin v1.0.0
-# Actions → Release 跑完后到 Releases 检查 draft 并手动 Publish
-```
+## 常用快捷键
 
-`ci.yml` 会在 push main / PR 时运行前端构建、`cargo test --workspace` 与 `src-tauri` `cargo check`。
+| 按键 | 作用 | 按键 | 作用 |
+|---|---|---|---|
+| `Ctrl + T` | 新建标签页 | `Ctrl + W` | 关闭当前标签页 |
+| `Ctrl + Tab` | 切换标签页 | `Ctrl + 1…9` | 跳到第 N 个标签页 |
+| `Ctrl + L` | 聚焦地址栏 | `Ctrl + F` / `Ctrl + E` | 聚焦搜索框 |
+| `Ctrl + Shift + N` | 新建文件夹 | `F2` | 重命名选中项 |
+| `Delete` | 移入回收站 | `Alt + Enter` | 查看属性 |
+| `Ctrl + C` / `X` / `V` | 复制 / 剪切 / 粘贴 | `Ctrl + A` | 全选 |
+| `Alt + ↑` / `Backspace` | 返回上一级 | `Alt + ←` / `→` | 后退 / 前进 |
+| `Alt + P` | 预览窗格 | `Alt + Shift + P` | 详细信息窗格 |
+| `F5` | 刷新 | `Esc` | 关闭菜单 / 取消选择 |
 
-## v1.0.0 正式版变更（2026-12-23）
+完整快捷键表见 [使用指南 · 快捷键](docs/USER_GUIDE.md#快捷键速查)。
 
-- **彻底移除演示数据与浏览器预览模式**：删除 `lib/mock.ts` 及全部演示数据分支；浏览器直接打开只显示「请在桌面端运行」引导页；生产构建产物中不含任何演示 / 账号数据；页面文案不再出现「浏览器预览 / 演示」字样。
-- **新增 4 个后端命令（命令总数 57 个）**：`refresh_account`（刷新会员与容量）、`download_dir`（解析默认下载目录）、`open_download_dir`（创建并打开下载目录）、`open_in_system`（系统默认程序打开文件或在文件管理器中定位）；`app_info` 增加 `data_dir` 与「正式版」标识。
-- **容量实时刷新**：传输完成、删除、复制、新建等操作后自动刷新账号容量；设置页账号卡片提供手动「刷新」按钮。
-- **主题跟随系统**：设置页新增「跟随系统 / 浅色 / 深色」三档主题切换（默认跟随系统，监听 `prefers-color-scheme` 实时切换）；标题栏保留一键切换深浅色。
-- **本地文件快捷操作**：传输页中已完成的下载任务提供「打开文件」「在文件夹中显示」图标按钮，命令栏「…」中提供「打开下载目录」；设置页下载目录支持一键打开，关于面板展示数据目录并可打开。
-- **登录页精简**：移除浏览器预览入口与过时说明，只保留扫码登录与 Cookie 导入；登录页文案更新为正式版表述。
-- **性能与工程**：移除 Tailwind 依赖与旧样式残留；版本号统一为 1.0.0；README / PLAN / 发版流程同步正式版。
+---
 
-## UI/UX 架构（Windows 11 资源管理器范式）
+## 文档导航
 
-`apps/desktop/src` 按 Windows 11 文件资源管理器与 Fluent 2 规范组织：
+| 文档 | 写给谁 | 内容 |
+|---|---|---|
+| **[使用指南](docs/USER_GUIDE.md)** | 所有用户 | 安装、登录、界面导览、文件与传输操作、分享 / 同步 / 隐私空间、设置、便携版与数据目录 |
+| **[常见问题 FAQ](docs/FAQ.md)** | 遇到问题的用户 | 安装启动、登录、上传下载、同步、隐私空间、主题与界面、安全隐私、故障排查 |
+| **[数据与安全说明](docs/SECURITY.md)** | 关心隐私的用户 | 登录凭据存在哪、访问哪些网络、本地保存了什么、隐私空间的边界、如何彻底清理数据 |
+| **[开发与构建](docs/DEVELOPMENT.md)** | 开发者 / 贡献者 | 技术栈、目录结构、本地运行、测试、打包与 GitHub Actions 发版、协议摘要 |
+| **[项目大纲与协议记录](docs/PLAN.md)** | 技术读者 | 产品决策、里程碑与真账号协议实测记录 |
 
-```
-src/
-├─ theme/     tokens.css（Fluent 2 三层令牌 · 浅/深色 · 月光紫强调色） base.css
-├─ ui/        Icons / Menu（菜单·下拉）/ Dialog（Modal·Confirm·Prompt）/ misc / ui.css
-├─ shell/     TitleBar（自绘标题栏 + 多标签）CommandBar（上下文命令栏）AddressBar（导航 + 面包屑 + 搜索）
-│             NavigationPane（主页 / 快速访问 / 网盘目录树 / 云盘工具 / 容量与账号）StatusBar
-├─ features/  home / files / transfer / recycle / share / sync / privacy / settings / login
-└─ lib/       backend.ts（Tauri 调用封装）/ types / format / tabs（标签持久化）/ recents（最近与固定）
-              fileType.ts / dnd.ts / window.ts（窗口控制）
-```
+---
 
-**关键实现**
+## 常见问题（速览）
 
-- **视觉**：Windows 11 原生 Fluent 风格；月光紫强调色（浅色 `#6D4AE6` / 深色 `#8B6DF2`）；4px 栅格、圆角 4/8、细边框、轻微提亮悬停；紧凑密度默认（行高 30px、命令栏 38px、地址栏 36px），可切至标准密度（行高 38px）。
-- **自绘标题栏 + 多标签**：`tauri.conf.json` 设置 `decorations: false`，`capabilities/default.json` 授予窗口最小化 / 最大化 / 还原 / 关闭 / 拖拽 / 查询最大化权限；标签支持 `Ctrl+T/W/Tab/1..9`、中键关闭、右键（关闭 / 关闭其他 / 关闭右侧 / 复制标签页），组合与路径持久化到 localStorage 并在重启后恢复。取舍：自绘标题栏下 Windows 11 Snap Layouts 悬停面板不可用。
-- **命令栏**：固定高单层、上下文敏感（文件页：新建▾ / 剪切 / 复制 / 粘贴 / 重命名 / 下载 / 删除 / 排序▾ / 视图▾ / 显示▾ + 「…」更多；传输 / 回收站 / 分享 / 同步 / 隐私空间 / 设置各自注册命令）。
-- **地址栏**：后退 / 前进 / 上一级 + 可点击且可作拖拽目标的面包屑 + 搜索框；文件页支持「当前目录 / 全盘」搜索切换（全盘搜索 320ms 防抖、分页加载更多）。
-- **导航窗格**：主页、快速访问（目录树右键固定 / 取消固定）、我的网盘目录树（懒加载 + 祖先环检测 + loading + 请求去重 + 自动展开祖先链 + 滚动到当前项，根除旧版点箭头卡死）、云盘工具（传输角标）、容量卡片与账号。
-- **文件视图**：双击打开（文件夹进入、可预览文件呼出预览窗格、其余下载）；两级右键菜单（图标行 + 分组）；拖拽到目录树 / 面包屑 / 文件夹行（默认移动，Ctrl 复制）；应用内剪贴板跨标签粘贴；右侧详细信息 / 预览互斥窗格。
-- **主页**：欢迎区 + 快捷操作；固定目录卡片；最近文件（预览 / 下载记录于 localStorage，可清除）；快捷键提示。
-- **只读验证 / 回归**：无头 Chrome + CDP 交互回归（通过外部注入 Tauri 桥接模拟数据，不写入仓库）12/12 通过：桌面端提示页、登录态恢复与主页、容量账号、文件列表、目录树展开、设置页三档主题 / 数据目录 / v1.0.0、浅色主题切换、传输页打开 / 定位按钮、无运行时异常。
+<details>
+<summary><b>为什么没有账号密码登录？</b></summary>
 
-## 协议与真账号验证摘要
+夸克网页端本身没有独立的账号密码登录接口，只有扫码与手机验证码。本客户端采用「扫码登录 + Cookie 导入」两条路径，均已验证可用。详见 [FAQ · 登录与账号](docs/FAQ.md#登录与账号)。
+</details>
 
-- **业务 API**：`https://drive-pc.quark.cn/1/clouddrive`，公共参数 `pr=ucpro&fr=pc`；请求带浏览器 UA 与 `Referer: https://pan.quark.cn/`。
-- **登录**：`uop.quark.cn/cas/ajax/*` 取 token / 换 service ticket，再换 HttpOnly Cookie；关键 Cookie 字段 `__pus`（主凭证，必须）、`__puus`（会轮换）、`__kps`、`__uid`。仅含 `__puus` 等字段、缺少 `__pus` 的会话会被判为游客（`401 / 31001 require login [guest]`）。
-- **下载**：`POST /file/download`（请求体 `{"fids":[...]}`）取直链；网页版 Cookie 直连 CDN 返回 200/206，支持 Range 断点续传；实测 846 KB 文件下载校验一致。
-- **上传**：`upload/pre` → `update/hash`（秒传）→ `upload/auth` + OSS 分片 PUT → `CompleteMultipartUpload` → `upload/finish`；上传域需拼成 `https://{bucket}.pds.quark.cn/{obj_key}`；实测 677 字节文本上传、回读 sha256 一致，同名上传自动生成 `名称(1)`。
-- **文件与回收站**：`GET /file/search`（`metadata._total`）、`POST /file/move`、`POST /file/copy`、`GET /file/recycle/list`、`POST /file/recycle/recover`、`POST /file/recycle/remove`（`select_mode:2` + `record_list`）均已用真账号实测并通过；实测后临时目录 / 文件已全部清理。
-- **分享**：`/share/*` 路径来自社区实测归纳，尚未用真账号二次校准；首次使用报错会把服务端返回原样呈现。
-- 更详细的字段级记录见 `docs/PLAN.md §7`、`§8`。
+<details>
+<summary><b>会不会像官方客户端那样弹广告、推视频？</b></summary>
+
+不会。这里只有文件与传输，没有任何推荐、活动入口、信息流与统计上报。
+</details>
+
+<details>
+<summary><b>支持哪些系统？</b></summary>
+
+Windows 10 / 11（x64）、macOS（Apple Silicon 与 Intel）、常见 x64 Linux 桌面发行版。每个版本都由 GitHub Actions 自动构建。
+</details>
+
+<details>
+<summary><b>绿色便携版怎么用？换电脑还能用吗？</b></summary>
+
+解压后双击 `QuarkCloudDriveLite.exe` 即可，数据库、设置和下载都在同目录 `data\` 下，整个文件夹可以拷到 U 盘。登录凭据保存在系统钥匙串中，换电脑需要重新登录一次。详见 [使用指南 · 便携模式](docs/USER_GUIDE.md#便携模式与数据目录)。
+</details>
+
+<details>
+<summary><b>同步会删掉我的文件吗？</b></summary>
+
+不会。同步只做新增与更新，**不会删除**本地或网盘里的任何文件；当前仅比较所选目录的第一层文件，不递归子目录。详见 [使用指南 · 同步空间](docs/USER_GUIDE.md#同步空间)。
+</details>
+
+更多问题请看 **[FAQ](docs/FAQ.md)**。
+
+---
+
+## 数据与安全
+
+- **凭据**：登录 Cookie 保存在系统钥匙串（Windows 凭据管理器 / macOS 钥匙串 / Linux Secret Service），不会明文写在本地文件或日志里。
+- **网络**：客户端只访问 `*.quark.cn` 域名，不向任何第三方发送账号信息，没有遥测或统计。
+- **本地数据**：任务、设置、同步对与分享记录保存在本机 SQLite 数据库；下载文件位于你指定的下载目录。
+- **边界**：这是非官方第三方客户端，不绕过会员、限速、付费能力与人机校验；请只操作自己的账号并保留本地备份。
+
+完整说明见 **[数据与安全说明](docs/SECURITY.md)**。
+
+---
 
 ## 已知限制
 
-- 第三方客户端使用夸克网页端接口，官方调整后可能失效；账号与数据风险由使用者自行承担。
-- 分享接口未真账号校准（见上）；隐私空间为「独立密码 + 独立网盘目录」实现，尚未对接夸克官方隐私空间专用接口。
-- 多连接并行下载、文件夹批量传输目前通过假服务契约测试与真账号小文件回归验证，超大文件 / 深层目录未做长时压测。
-- 安装包未签名；自绘标题栏下 Windows 11 Snap Layouts 不可用；自动更新暂未接入。
-- 三端 GitHub Actions 构建工作流已就绪，但尚未在远端实际跑过一次（发版后请在 Actions 检查 draft 产物）。
+- 分享相关接口来自社区实测归纳，尚未用真实账号二次校准；如果解析或创建失败，欢迎带着错误提示到 [Issues](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/issues) 反馈（**请不要附带 Cookie 或含敏感信息的截图**）。
+- 隐私空间是「独立密码 + 独立网盘目录」实现，并非夸克官方隐私空间专用接口。
+- 安装包未签名（见上文提示）；自动更新暂未接入，请关注 Releases 页面。
+- Windows 上使用自绘标题栏，因此不显示系统 Snap Layouts 悬停面板（拖拽吸附与双击最大化仍正常）。
 
-## 合规声明
+---
 
-- 本项目为第三方个人账号文件管理客户端，与夸克官方无任何关联。
+## 参与贡献
+
+欢迎提交 Issue 和 Pull Request。开发环境搭建、测试命令、代码结构与发版流程见 **[开发与构建](docs/DEVELOPMENT.md)**。
+
+```bash
+git clone https://github.com/Snowmelt-Luna/QuarkCloudDriveLite.git
+cd QuarkCloudDriveLite
+cargo test --workspace                # 核心库 24 个测试（本地假服务，无需真实账号）
+cd apps/desktop && npm install && npm run tauri dev
+```
+
+---
+
+## 声明
+
+- 本项目是第三方个人账号文件管理客户端，**与夸克官方无任何关联**。
 - 接口来自夸克网页端，可能随官方更新失效；账号与数据风险由使用者自行承担。
-- 不绕过会员、限速、付费能力与人机校验；请只操作自己的账号数据并保留本地备份。
-- 参考的开源项目（quarkpan-rs GPL-3.0、QuarkDrive MIT、quark-netdisk-cli MIT、pan-dl）仅作协议与设计参考，代码为自研实现。
+- 不绕过会员、限速、付费能力与人机校验，请只操作自己的账号数据。
+- 参考的开源项目（quarkpan-rs、QuarkDrive、quark-netdisk-cli、pan-dl）仅作协议与设计参考，代码为独立实现。
+- 项目以 [MIT License](LICENSE) 开源。
+
+<div align="center"><sub>如果这个项目让你的夸克网盘清静了一点，欢迎点个 Star ⭐</sub></div>
