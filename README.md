@@ -4,7 +4,7 @@
 
 <div align="center">
 
-[![Version](https://img.shields.io/badge/version-v1.1.1-8B6DF2?style=flat-square)](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/releases)
+[![Version](https://img.shields.io/badge/version-v1.1.2-8B6DF2?style=flat-square)](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/releases)
 [![License](https://img.shields.io/badge/license-MIT-2F9E6E?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square)](#下载安装)
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app)
@@ -72,7 +72,7 @@
 | 📁 | **文件管理** | 详细信息 / 列表 / 平铺三种视图，文件夹置顶与中文拼音排序；新建文件夹、重命名、删除、移动、复制到任意目录；查看属性（大小、时间、MD5 等） |
 | 🔍 | **全盘搜索** | 搜索框一键在「当前目录筛选」与「全盘搜索」间切换，跨目录找文件，按类型筛选、滚动加载更多 |
 | ⬆️ | **上传** | 选择文件或整个文件夹上传（自动在网盘里建好目录结构）；相同内容秒传；分片上传可重试；同名文件不覆盖，自动生成 `名称(1)` |
-| ⬇️ | **下载** | 单文件、批量文件、整个文件夹下载；大文件自动 3 连接并行；断点续传、直链过期自动换链、MD5/SHA1 完整性校验；完成后可一键「打开文件」或「在文件夹中显示」 |
+| ⬇️ | **下载** | 单文件、批量文件、整个文件夹下载；大文件默认 8 连接并行（最高 16）；断点续传、直链过期自动换链、MD5/SHA1 完整性校验；完成后可一键「打开文件」或「在文件夹中显示」 |
 | 🚀 | **传输中心** | 任务队列（同时运行 1–8 个任务）、全局限速、实时速度与剩余时间；全部暂停 / 恢复 / 重试失败 / 清除已完成；关掉应用再打开自动续传 |
 | 🗑️ | **回收站** | 删除先进入回收站，可多选恢复原位置、彻底删除或一键清空 |
 | 🖼️ | **在线预览** | 图片、视频、音频、PDF、文本 / Markdown / 代码直接看（≤12 MB）；侧边预览窗格不打断浏览 |
@@ -175,6 +175,12 @@
 
 ---
 
+## v1.1.2 更新
+
+- **下载提速**：实测夸克服务端对单连接限速约 0.5 MB/s、多连接可线性叠加；默认下载连接数由 3 提升到 8、上限由 8 提升到 16（设置页同步），大文件下载明显更快。下载取链升级为官方桌面客户端 UA 与公共参数，兼容性更好。
+- **便携版路径修复**：升级到新目录后不再沿用旧便携目录的绝对下载路径；迁移时自动重置为跟随当前程序目录（设置页留空即跟随，仍可手动指定绝对路径）。
+- **性能与稳定性**：SQLite 开启 `synchronous=NORMAL`；单连接下载进度写库与进度事件按 512 KB / 250 ms 节流；分享接口按官方客户端参数校准。
+
 ## v1.1.1 更新
 
 - **大文件下载修复**：下载链路改用夸克官方桌面客户端身份获取直链与分片，解决网页端 UA 对超过 100 MB 文件返回 `23018 / download file size limit` 的问题；同时把该错误转译为可执行的提示文案。
@@ -206,7 +212,7 @@
 ```bash
 git clone https://github.com/Snowmelt-Luna/quark-clouddrive-lite.git
 cd quark-clouddrive-lite
-cargo test --workspace                # 核心库 24 个测试（本地假服务，无需真实账号）
+cargo test --workspace                # 核心库 28 个测试（本地假服务，无需真实账号）
 cd apps/desktop && npm install && npm run tauri dev
 ```
 

@@ -30,7 +30,10 @@ const DEFAULT_MAX_RETRIES: u32 = 3;
 const RETRY_BASE_DELAY_MS: u64 = 300;
 /// 多连接下载的最小文件尺寸：小于该值走单连接（避免大量小文件产生多余 Range 请求）。
 const PARALLEL_MIN_SIZE: u64 = 1024 * 1024;
-const DEFAULT_CONNECTIONS: u32 = 3;
+/// 默认单文件并行连接数：实测服务端单连接限速 ~0.5 MB/s，多连接线性叠加，
+/// 默认 8 连接可让 SVIP/普通账号都明显提速；上限 16。
+const DEFAULT_CONNECTIONS: u32 = 8;
+const MAX_CONNECTIONS: u32 = 16;
 const DEFAULT_MAX_TASKS: u32 = 2;
 
 /// 引擎运行参数（可在设置页调整，进程内生效）。
@@ -95,9 +98,9 @@ impl TransferEngine {
         self.settings.read().unwrap().clone()
     }
 
-    /// 设置单文件并行下载连接数（夹在 1–8）。
+    /// 设置单文件并行下载连接数（夹在 1–16）。
     pub fn set_download_connections(&self, n: u32) {
-        self.settings.write().unwrap().connections = n.clamp(1, 8);
+        self.settings.write().unwrap().connections = n.clamp(1, MAX_CONNECTIONS);
     }
 
     /// 设置全局限速（字节/秒，0 表示不限速）。
@@ -443,6 +446,8 @@ impl TransferEngine {
 
         let max_attempts = self.max_retries.max(1);
         let mut entry = first_entry;
+        let mut last_saved = offset;
+        let mut last_progress_at = std::time::Instant::now();
         for attempt in 1..=max_attempts {
             if token.is_cancelled() {
                 return Err(CoreError::Cancelled);
@@ -478,12 +483,20 @@ impl TransferEngine {
                     Some(Ok(chunk)) => {
                         file.write_all(&chunk).await?;
                         offset += chunk.len() as u64;
-                        self.store.update_task_progress(&task.id, offset, total)?;
-                        self.emit(TransferEvent::Progress {
-                            task_id: task.id.clone(),
-                            transferred: offset,
-                            total_size: total,
-                        });
+                        // 进度写库与事件推送节流：每 512 KB 或 250ms 一次，避免每个网络 chunk 都写 SQLite
+                        let now = std::time::Instant::now();
+                        if offset.saturating_sub(last_saved) >= 512 * 1024
+                            || now.duration_since(last_progress_at).as_millis() >= 250
+                        {
+                            self.store.update_task_progress(&task.id, offset, total)?;
+                            self.emit(TransferEvent::Progress {
+                                task_id: task.id.clone(),
+                                transferred: offset,
+                                total_size: total,
+                            });
+                            last_saved = offset;
+                            last_progress_at = now;
+                        }
                         self.throttle(chunk.len() as u64).await;
                     }
                 }
@@ -514,9 +527,15 @@ impl TransferEngine {
                     actual: final_len,
                 });
             }
-            if total == 0 {
-                self.store.update_task_progress(&task.id, final_len, final_len)?;
-            }
+            // 完成后强制落库最终进度并广播一次，避免节流导致 UI/任务表停在旧值
+            let final_total = if total > 0 { total } else { final_len };
+            self.store
+                .update_task_progress(&task.id, final_len, final_total)?;
+            self.emit(TransferEvent::Progress {
+                task_id: task.id.clone(),
+                transferred: final_len,
+                total_size: final_total,
+            });
             self.verify_download(task, &dest).await?;
             return Ok(());
         }
@@ -617,7 +636,7 @@ impl TransferEngine {
             f.set_len(total).await?;
         }
 
-        let n = connections.clamp(2, 8) as u64;
+        let n = connections.clamp(2, MAX_CONNECTIONS) as u64;
         let seg = total.div_ceil(n);
         let downloaded = StdArc::new(AtomicU64::new(0));
         let max_attempts = self.max_retries.max(1).max(3);
@@ -641,6 +660,7 @@ impl TransferEngine {
 
             let handle = tokio::spawn(async move {
                 let mut last_saved = 0u64;
+                let mut last_emit = std::time::Instant::now();
                 let mut entry: Option<quark_protocol::DownloadEntry> = None;
                 for attempt in 1..=max_attempts {
                     if token.is_cancelled() {
@@ -713,11 +733,15 @@ impl TransferEngine {
                                 pos += data.len() as u64;
                                 let done = downloaded.fetch_add(data.len() as u64, Ordering::SeqCst)
                                     + data.len() as u64;
-                                let _ = events.send(TransferEvent::Progress {
-                                    task_id: task_id.clone(),
-                                    transferred: done.min(total),
-                                    total_size: total,
-                                });
+                                let now = std::time::Instant::now();
+                                if now.duration_since(last_emit).as_millis() >= 250 {
+                                    let _ = events.send(TransferEvent::Progress {
+                                        task_id: task_id.clone(),
+                                        transferred: done.min(total),
+                                        total_size: total,
+                                    });
+                                    last_emit = now;
+                                }
                                 if pos - last_saved >= 512 * 1024 {
                                     let _ = store.update_task_progress(&task_id, done.min(total), total);
                                     last_saved = pos;

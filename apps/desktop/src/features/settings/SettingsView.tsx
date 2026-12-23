@@ -72,7 +72,7 @@ export default function SettingsView({
   const [downloadDir, setDownloadDir] = useState("");
   const [resolvedDownloadDir, setResolvedDownloadDir] = useState("");
   const [maxTasks, setMaxTasks] = useState("2");
-  const [maxConnections, setMaxConnections] = useState("3");
+  const [maxConnections, setMaxConnections] = useState("8");
   const [speedLimit, setSpeedLimit] = useState("0");
   const [version, setVersion] = useState("1.0.0");
   const [stage, setStage] = useState("正式版");
@@ -143,7 +143,7 @@ export default function SettingsView({
     try {
       await setSetting("download_dir", downloadDir.trim());
       const tasks = Math.min(8, Math.max(1, Number(maxTasks) || 2));
-      const conns = Math.min(8, Math.max(1, Number(maxConnections) || 3));
+      const conns = Math.min(16, Math.max(1, Number(maxConnections) || 8));
       const limit = Number(speedLimit) || 0;
       await setSetting("max_tasks", String(tasks));
       await setSetting("max_connections", String(conns));
@@ -246,12 +246,12 @@ export default function SettingsView({
                     />
                   </label>
                   <label className="field-col">
-                    <span className="field-label">单文件下载连接数（1–8）</span>
+                    <span className="field-label">单文件下载连接数（1–16）</span>
                     <input
                       className="input"
                       type="number"
                       min={1}
-                      max={8}
+                      max={16}
                       value={maxConnections}
                       onChange={(e) => setMaxConnections(e.target.value)}
                     />

@@ -173,6 +173,25 @@ fn migrate_legacy_data(app: &tauri::AppHandle, data_dir: &Path) {
     }
 }
 
+/// 判断 `download_dir` 是否为旧便携版本的默认路径（`<旧目录>/data/downloads`），
+/// 且不在当前 data 目录下：命中时应重置为空，让下载目录跟随当前程序目录。
+fn is_stale_portable_download_dir(path: &Path, current_data_dir: &Path) -> bool {
+    if path.as_os_str().is_empty() || path.starts_with(current_data_dir) {
+        return false;
+    }
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let Some(parent) = path
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+    else {
+        return false;
+    };
+    name.eq_ignore_ascii_case("downloads") && parent.eq_ignore_ascii_case("data")
+}
+
 fn default_download_dir(state: &AppState) -> PathBuf {
     if let Ok(Some(v)) = state.store.get_setting("download_dir") {
         if !v.trim().is_empty() {
@@ -1716,6 +1735,20 @@ pub fn run() {
             }
 
             let store = Arc::new(Store::open(&data_dir.join(DB_FILE_NAME))?);
+            // 便携模式：迁移旧库带入的默认下载目录（.../data/downloads）若仍指向旧安装位置，
+            // 重置为空，让下载目录跟随当前程序目录（拷贝到 U 盘/换目录后不再写旧路径）。
+            if portable {
+                if let Ok(Some(v)) = store.get_setting("download_dir") {
+                    if is_stale_portable_download_dir(Path::new(v.trim()), &data_dir)
+                        && store.set_setting("download_dir", "").is_ok()
+                    {
+                        eprintln!(
+                            "已将旧便携版下载目录重置为跟随程序目录：{}",
+                            data_dir.join("downloads").display()
+                        );
+                    }
+                }
+            }
             let client = Arc::new(QuarkClient::new(ClientConfig::default(), None)?);
             let engine = TransferEngine::new(client.clone(), store.clone());
             let credentials = CredentialStore::new(data_dir.join("credentials.json"), None);
@@ -1851,4 +1884,31 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running 夸克网盘 Lite");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resets_only_stale_portable_download_dir() {
+        let cur = Path::new(r"D:/Apps/New/portable/data");
+        // 旧便携默认路径：父目录为 data 且不在当前 data 目录下 → 重置
+        assert!(is_stale_portable_download_dir(
+            Path::new(r"D:/Apps/Old/portable/data/downloads"),
+            cur
+        ));
+        // 当前目录下的默认路径 → 保留
+        assert!(!is_stale_portable_download_dir(
+            Path::new(r"D:/Apps/New/portable/data/downloads"),
+            cur
+        ));
+        // 用户自定义路径（父目录非 data）→ 保留
+        assert!(!is_stale_portable_download_dir(
+            Path::new(r"E:/MyDownloads"),
+            cur
+        ));
+        // 空路径 → 不处理
+        assert!(!is_stale_portable_download_dir(Path::new(""), cur));
+    }
 }

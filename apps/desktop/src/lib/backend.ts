@@ -323,7 +323,7 @@ export async function getEngineSettings(): Promise<EngineSettings> {
   try {
     return await call<EngineSettings>("get_engine_settings");
   } catch {
-    return { connections: 3, rate_limit_kbps: 0, max_tasks: 2 };
+    return { connections: 8, rate_limit_kbps: 0, max_tasks: 2 };
   }
 }
 

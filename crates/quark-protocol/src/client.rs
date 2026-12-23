@@ -20,11 +20,28 @@ use crate::model::*;
 
 const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Quark-Clouddrive-Lite/1.1";
 
-/// 下载链路专用的官方桌面客户端 UA。
+/// 下载链路专用的官方桌面客户端 UA（与官方客户端 7.7.0.839 抓包一致）。
 /// 夸克网页端 UA 调用 `/file/download` 时存在 ~100MB 文件大小限制（code 23018），
 /// 即使会员也会被拒；改用官方客户端身份获取直链与分片下载属于身份协商，
 /// 不绕过会员、限速、付费能力或人机校验。
-const DOWNLOAD_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) quark-cloud-drive/2.5.20 Chrome/100.0.4896.160 Electron/18.3.5.4-b478491100 Safari/537.36 Channel/pckk_other_ch";
+const DOWNLOAD_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 QuarkPC/7.7.0.839 QuarkCloudDrivePC/7.7.0.839 quark-cloud-drive/2.5.40";
+
+/// 官方客户端下载请求携带的公共参数（抓包实证）。
+const DOWNLOAD_CLIENT_QUERY: &[(&str, &str)] = &[
+    ("pr", "ucpro"),
+    ("fr", "pc"),
+    ("sys", "win32"),
+    ("ve", "7.7.0.839"),
+    ("uc_param_str", "dsdnfrpfbivesscpgimibtbmnijblauputogpintnwktprchmt"),
+    ("device_model", "LENOVO"),
+    ("ch", "pckk@product_pcweb_mini"),
+    ("bi", "999"),
+    ("nt", "99"),
+    ("nw", "0"),
+    ("pf", "7010"),
+    ("la", "zh-CN"),
+    ("where_entry", "task_init"),
+];
 
 /// 客户端配置：默认指向夸克线上域名，测试时可整体指向本地 testkit。
 #[derive(Debug, Clone)]
@@ -589,8 +606,15 @@ impl QuarkClient {
     ///
     /// 真实接口为 `POST /file/download`，请求体 `{"fids": [...]}`，返回同序的入口数组。
     pub async fn download_info(&self, fid: &str) -> Result<DownloadEntry> {
-        let url = self.api_url(PATH_FILE_DOWNLOAD, &[])?;
-        let body = json!({ "fids": [fid] });
+        // 使用官方桌面客户端的公共参数（抓包实证，见 DOWNLOAD_CLIENT_QUERY）
+        let url = self.raw_url(&self.cfg.api_base, PATH_FILE_DOWNLOAD, DOWNLOAD_CLIENT_QUERY)?;
+        let body = json!({
+            "fids": [fid],
+            "dns_sw": "open",
+            "cn_sw": "open",
+            "ab_tag": "_",
+            "support_error_code": ["41060"],
+        });
         let rb = self.with_download_ua(self.with_cookie(self.http.post(url).json(&body)));
         let list: Vec<DownloadEntry> = self.send_json(rb).await?;
         list.into_iter()
@@ -785,8 +809,8 @@ impl QuarkClient {
             "title": title,
             "url_type": 1,
             "expired_type": expired_type,
-            "expire_days": expire_days,
             "passcode": passcode,
+            "support_error_code": ["41060"],
         });
         let rb = self.with_cookie(self.http.post(url).json(&body));
         let env = self.send_envelope::<Value>(rb).await?;
@@ -824,7 +848,7 @@ impl QuarkClient {
     /// 取消分享。
     pub async fn share_delete(&self, share_id: &str) -> Result<()> {
         let url = self.api_url(PATH_SHARE_DELETE, &[])?;
-        let body = json!({ "share_id": share_id, "share_ids": [share_id] });
+        let body = json!({ "share_ids": [share_id] });
         let rb = self.with_cookie(self.http.post(url).json(&body));
         self.send_no_data(rb).await
     }
@@ -1214,7 +1238,8 @@ mod tests {
                 .and_then(|v| v.to_str().ok()),
             Some(DOWNLOAD_USER_AGENT)
         );
-        assert!(DOWNLOAD_USER_AGENT.contains("quark-cloud-drive/2.5.20"));
+        assert!(DOWNLOAD_USER_AGENT.contains("quark-cloud-drive/2.5.40"));
+        assert!(DOWNLOAD_USER_AGENT.contains("QuarkPC/7.7.0.839"));
         assert!(!DEFAULT_USER_AGENT.contains("quark-cloud-drive"));
     }
 }

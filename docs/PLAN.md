@@ -160,3 +160,11 @@ Quark-Clouddrive-Lite/
 
 ### v1.1.0 发版范围调整（2026-12-23）
 - 用户确认仅制作 Windows 版：`release.yml` 矩阵收缩为 `windows-latest`（NSIS + MSI + 绿色便携 zip + sha256），移除 macOS / Linux 构建任务与对应 Release 说明；`ci.yml` 仍保留 Linux 上跑 `cargo test` 作为质量门禁。
+
+## 10. v1.1.2 交付记录（2026-12-23）
+
+- **下载提速**：抓包对照官方客户端证实服务端对单连接限速约 0.5 MB/s、多连接线性叠加（3 连接 2.0 MB/s、8 连接 4.55 MB/s、16 连接 9.31 MB/s）。`DEFAULT_CONNECTIONS` 3→8、连接上限 8→16（`MAX_CONNECTIONS`），设置页范围 1–16；下载取链升级官方桌面客户端 UA（`QuarkPC/7.7.0.839 QuarkCloudDrivePC/7.7.0.839 quark-cloud-drive/2.5.40`）与公共参数（`sys/ve/uc_param_str/device_model/ch/bi/nt/nw/pf/la/where_entry`，body 含 `dns_sw/cn_sw/ab_tag`）。
+- **便携版下载目录**：`is_stale_portable_download_dir` 判定旧便携 `.../data/downloads` 绝对路径并重置为空，默认跟随 `<exe>/data/downloads`（设置页留空即跟随，可手填自定义）。
+- **存储与性能**：SQLite 增加 `PRAGMA synchronous=NORMAL`；单连接下载进度写库与进度事件按 512 KB / 250 ms 节流；并行段进度事件按 250 ms 节流，完成时强制落库最终进度。
+- **分享接口校准**：`share_create` 增加 `support_error_code:["41060"]`、移除非官方 `expire_days`；`share_delete` 仅发 `share_ids`。
+- **验证**：`cargo test --workspace` 28 通过、`src-tauri cargo check` 无警告、`npm run build` 通过；src-tauri 新增 `resets_only_stale_portable_download_dir` 测试。

@@ -30,5 +30,8 @@ portable.flag
 # 本地 UI 验证临时目录（截图 / CDP profile）
 .work-shots/
 
+# 本地逆向 / 抓包 / 压测隔离工作目录（样本、flows、脚本均不入库）
+.work/
+
 # 本地项目记忆与工具数据（不公开）
 .workbuddy/
