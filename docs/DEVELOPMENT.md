@@ -20,7 +20,7 @@
 
 ```
 Quark-Clouddrive-Lite/
-├─ Cargo.toml                     # Rust workspace（版本 1.1.0）
+├─ Cargo.toml                     # Rust workspace（版本 1.1.1）
 ├─ crates/
 │  ├─ quark-protocol/             # 夸克 HTTP 协议：端点集中定义、Cookie 轮换、模型、扫码登录、文件/上传/下载/分享
 │  ├─ quark-core/                 # 传输引擎（队列/并发/限速/多连接/断点/重试/事件）、文件哈希、同步冲突规划
@@ -238,8 +238,8 @@ Windows 正式安装包建议使用 MSVC 工具链；首次打包会下载 NSIS 
 4. 打标签并推送：
 
 ```bash
-git tag -a v1.1.0 -m "夸克网盘 Lite v1.1.0"
-git push origin v1.1.0
+git tag -a v1.1.1 -m "夸克网盘 Lite v1.1.1"
+git push origin v1.1.1
 ```
 
 5. 打开 GitHub Actions 查看 Release 工作流 Windows 构建结果；

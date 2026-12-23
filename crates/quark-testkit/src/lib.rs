@@ -3,7 +3,7 @@
 //! 契约与 2026-12-22 真账号实测后的 `quark-protocol` 保持一致：
 //! - 上传：`file/upload/pre` → `file/update/hash` → `file/upload/auth` + OSS 分片 PUT →
 //!   CompleteMultipartUpload（POST 同 URL）→ `file/upload/finish`
-//! - 下载：`POST file/download` body `{"fids":[...]}`
+//! - 下载：`POST file/download` body `{"fids":[...]}`（需带官方客户端 UA，否则模拟网页端 23018 限制）
 //! - 列表：总数在顶层 `metadata._total`
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -784,6 +784,14 @@ async fn file_download(
     Json(body): Json<Value>,
 ) -> Json<Value> {
     require_auth!(headers);
+    // 契约：网页端 UA 对大文件返回 23018；下载链路必须带官方客户端 UA
+    let ua = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if !ua.contains("quark-cloud-drive/") {
+        return fail(400, 23018, "download file size limit");
+    }
     let fids: Vec<String> = body["fids"]
         .as_array()
         .map(|a| {

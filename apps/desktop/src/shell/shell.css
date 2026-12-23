@@ -678,6 +678,19 @@
   border-top: 1px solid var(--stroke);
 }
 
+/* 云盘工具常驻显示，不随目录树滚动 */
+.nav-tools {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--stroke);
+}
+
+.nav-tools .nav-group-title {
+  padding-top: 2px;
+}
+
 .nav-cap {
   padding: 8px 9px;
   border-radius: var(--radius-md);

@@ -191,6 +191,16 @@ export default function App() {
     });
   }, []);
 
+  /** 左侧导航「主页」：复用已有主页标签，与其余功能页的导航语义一致 */
+  const activateHomeTab = useCallback(() => {
+    setTabState((prev) => {
+      const existing = prev.tabs.find((t) => t.kind === "home");
+      if (existing) return { ...prev, activeId: existing.id };
+      const tab = makeHomeTab();
+      return { tabs: [...prev.tabs, tab], activeId: tab.id };
+    });
+  }, []);
+
   const closeTab = useCallback((id: string) => {
     setTabState((prev) => {
       const idx = prev.tabs.findIndex((t) => t.id === id);
@@ -296,7 +306,7 @@ export default function App() {
   const openFeature = useCallback(
     (kind: TabKind) => {
       if (kind === "home") {
-        newHomeTab();
+        activateHomeTab();
         return;
       }
       if (kind === "files") {
@@ -329,7 +339,7 @@ export default function App() {
         return { tabs: [...prev.tabs, tab], activeId: tab.id };
       });
     },
-    [newHomeTab],
+    [activateHomeTab],
   );
 
   const openSettings = useCallback(() => openFeature("settings"), [openFeature]);
@@ -1084,7 +1094,7 @@ export default function App() {
           account={account}
           activeTransfers={activeTransfers}
           notify={notify}
-          onHome={newHomeTab}
+          onHome={activateHomeTab}
           onOpenKind={openFeature}
           onNavigate={navigateFolder}
           onDropToFolder={(fids, targetFid, copy) => {

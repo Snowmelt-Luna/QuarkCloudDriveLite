@@ -134,17 +134,45 @@ function isValidTab(value: unknown): value is TabState {
   return typeof t.id === "string" && typeof t.kind === "string" && VALID_KINDS.includes(t.kind as TabKind);
 }
 
+/** 去重并补全默认字段；同 id 与重复的 home 标签只保留首个，并返回被移除 id 的映射 */
+function dedupeTabs(values: unknown[]): { tabs: TabState[]; remap: Map<string, string> } {
+  const seenIds = new Set<string>();
+  const result: TabState[] = [];
+  const remap = new Map<string, string>();
+  let homeId: string | null = null;
+  for (const raw of values) {
+    if (!isValidTab(raw)) continue;
+    const tab = normalizeTab(raw);
+    if (seenIds.has(tab.id)) {
+      const existing = result.find((t) => t.id === tab.id);
+      if (existing) remap.set(tab.id, existing.id);
+      continue;
+    }
+    // home 为导航单例：历史持久化产生的重复主页只保留第一个
+    if (tab.kind === "home") {
+      if (homeId) {
+        remap.set(tab.id, homeId);
+        continue;
+      }
+      homeId = tab.id;
+    }
+    seenIds.add(tab.id);
+    result.push(tab);
+  }
+  return { tabs: result, remap };
+}
+
 export function loadTabs(): { tabs: TabState[]; activeId: string } {
   try {
     const raw = localStorage.getItem(TABS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as { tabs?: unknown; activeId?: string };
       if (Array.isArray(parsed.tabs)) {
-        const tabs = parsed.tabs.filter(isValidTab).map((t) => normalizeTab(t));
+        const { tabs, remap } = dedupeTabs(parsed.tabs);
         if (tabs.length > 0) {
-          const activeId = tabs.some((t) => t.id === parsed.activeId)
-            ? (parsed.activeId as string)
-            : tabs[0].id;
+          let activeId = parsed.activeId;
+          if (activeId && remap.has(activeId)) activeId = remap.get(activeId)!;
+          if (!activeId || !tabs.some((t) => t.id === activeId)) activeId = tabs[0].id;
           return { tabs, activeId };
         }
       }

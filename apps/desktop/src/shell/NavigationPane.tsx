@@ -466,32 +466,34 @@ export default function NavigationPane({
           </button>
         </div>
         <TreeNodes fid="0" depth={0} path={[ROOT_CRUMB]} ctx={treeCtx} />
-
-        <div className="nav-group-title">云盘工具</div>
-        {TOOL_ENTRIES.map((entry) => (
-          <div
-            key={entry.kind}
-            className="nav-row"
-            data-active={activeKind === entry.kind || undefined}
-          >
-            <span className="nav-arrow-spacer" />
-            <button
-              type="button"
-              className="nav-row-btn"
-              title={entry.label}
-              onClick={() => onOpenKind(entry.kind)}
-            >
-              <span className="nav-icon">{entry.icon}</span>
-              <span className="nav-label">{entry.label}</span>
-              {entry.kind === "transfer" && activeTransfers > 0 ? (
-                <span className="nav-badge tabular">{activeTransfers}</span>
-              ) : null}
-            </button>
-          </div>
-        ))}
       </div>
 
       <div className="nav-bottom">
+        <div className="nav-tools">
+          <div className="nav-group-title">云盘工具</div>
+          {TOOL_ENTRIES.map((entry) => (
+            <div
+              key={entry.kind}
+              className="nav-row"
+              data-active={activeKind === entry.kind || undefined}
+            >
+              <span className="nav-arrow-spacer" />
+              <button
+                type="button"
+                className="nav-row-btn"
+                title={entry.label}
+                onClick={() => onOpenKind(entry.kind)}
+              >
+                <span className="nav-icon">{entry.icon}</span>
+                <span className="nav-label">{entry.label}</span>
+                {entry.kind === "transfer" && activeTransfers > 0 ? (
+                  <span className="nav-badge tabular">{activeTransfers}</span>
+                ) : null}
+              </button>
+            </div>
+          ))}
+        </div>
+
         <div className="nav-cap" title={`已用 ${formatBytes(account.used_capacity)} / 共 ${formatBytes(account.capacity)}`}>
           <div className="nav-cap-top">
             <span>存储空间</span>

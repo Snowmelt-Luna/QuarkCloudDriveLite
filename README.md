@@ -4,7 +4,7 @@
 
 <div align="center">
 
-[![Version](https://img.shields.io/badge/version-v1.1.0-8B6DF2?style=flat-square)](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/releases)
+[![Version](https://img.shields.io/badge/version-v1.1.1-8B6DF2?style=flat-square)](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/releases)
 [![License](https://img.shields.io/badge/license-MIT-2F9E6E?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square)](#下载安装)
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app)
@@ -174,6 +174,12 @@
 完整说明见 **[数据与安全说明](docs/SECURITY.md)**。
 
 ---
+
+## v1.1.1 更新
+
+- **大文件下载修复**：下载链路改用夸克官方桌面客户端身份获取直链与分片，解决网页端 UA 对超过 100 MB 文件返回 `23018 / download file size limit` 的问题；同时把该错误转译为可执行的提示文案。
+- **标签页体验修复**：左侧导航「主页」改为复用已有主页标签，不再反复新建；启动时自动清理历史重复的主页标签（`+` 与 `Ctrl+T` 仍可显式多开）。
+- **导航常驻**：「云盘工具」固定在侧栏容量卡上方，目录树展开多层时也不再被挤出视口。
 
 ## v1.1.0 更新
 

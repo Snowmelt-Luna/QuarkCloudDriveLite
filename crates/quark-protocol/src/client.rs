@@ -20,6 +20,12 @@ use crate::model::*;
 
 const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Quark-Clouddrive-Lite/1.1";
 
+/// 下载链路专用的官方桌面客户端 UA。
+/// 夸克网页端 UA 调用 `/file/download` 时存在 ~100MB 文件大小限制（code 23018），
+/// 即使会员也会被拒；改用官方客户端身份获取直链与分片下载属于身份协商，
+/// 不绕过会员、限速、付费能力或人机校验。
+const DOWNLOAD_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) quark-cloud-drive/2.5.20 Chrome/100.0.4896.160 Electron/18.3.5.4-b478491100 Safari/537.36 Channel/pckk_other_ch";
+
 /// 客户端配置：默认指向夸克线上域名，测试时可整体指向本地 testkit。
 #[derive(Debug, Clone)]
 pub struct ClientConfig {
@@ -185,6 +191,11 @@ impl QuarkClient {
         } else {
             rb.header(reqwest::header::COOKIE, cookie)
         }
+    }
+
+    /// 仅对下载链路覆盖为官方客户端 UA（取直链与 CDN 分片）。
+    fn with_download_ua(&self, rb: RequestBuilder) -> RequestBuilder {
+        rb.header(reqwest::header::USER_AGENT, DOWNLOAD_USER_AGENT)
     }
 
     fn with_cookie(&self, rb: RequestBuilder) -> RequestBuilder {
@@ -580,7 +591,7 @@ impl QuarkClient {
     pub async fn download_info(&self, fid: &str) -> Result<DownloadEntry> {
         let url = self.api_url(PATH_FILE_DOWNLOAD, &[])?;
         let body = json!({ "fids": [fid] });
-        let rb = self.with_cookie(self.http.post(url).json(&body));
+        let rb = self.with_download_ua(self.with_cookie(self.http.post(url).json(&body)));
         let list: Vec<DownloadEntry> = self.send_json(rb).await?;
         list.into_iter()
             .next()
@@ -597,7 +608,7 @@ impl QuarkClient {
         if let Some(start) = range_start {
             rb = rb.header(RANGE, format!("bytes={start}-"));
         }
-        rb = self.attach_cookie(rb, &entry.download_url);
+        rb = self.with_download_ua(self.attach_cookie(rb, &entry.download_url));
         let resp = rb.send().await?;
         let status = resp.status();
         if !status.is_success() {
@@ -623,7 +634,7 @@ impl QuarkClient {
             .http
             .get(&entry.download_url)
             .header(RANGE, format!("bytes={start}-{end}"));
-        rb = self.attach_cookie(rb, &entry.download_url);
+        rb = self.with_download_ua(self.attach_cookie(rb, &entry.download_url));
         let resp = rb.send().await?;
         let status = resp.status();
         if !status.is_success() {
@@ -1186,5 +1197,24 @@ mod tests {
             used_capacity: 20,
         };
         assert_eq!(m.remaining(), 0);
+    }
+
+    #[test]
+    fn download_requests_use_desktop_ua() {
+        let client = QuarkClient::from_cookie(None).unwrap();
+        let rb = client.with_download_ua(
+            client
+                .http
+                .get("https://drive-pc.quark.cn/1/clouddrive/file/download"),
+        );
+        let req = rb.build().unwrap();
+        assert_eq!(
+            req.headers()
+                .get(reqwest::header::USER_AGENT)
+                .and_then(|v| v.to_str().ok()),
+            Some(DOWNLOAD_USER_AGENT)
+        );
+        assert!(DOWNLOAD_USER_AGENT.contains("quark-cloud-drive/2.5.20"));
+        assert!(!DEFAULT_USER_AGENT.contains("quark-cloud-drive"));
     }
 }

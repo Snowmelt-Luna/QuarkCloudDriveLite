@@ -58,6 +58,16 @@ pub fn classify_api(status: i64, code: i64, message: String) -> ProtocolError {
         || message.contains("未登录");
     if expired {
         ProtocolError::Unauthorized { code, message }
+    } else if code == 23018
+        || message.contains("23018")
+        || lower.contains("download file size limit")
+    {
+        // 网页端 UA 下载超过 ~100MB 文件时服务端返回 23018，转译为可执行的提示
+        ProtocolError::Api {
+            status,
+            code: 23018,
+            message: "文件超过夸克网页端下载大小限制，请使用桌面客户端身份重新获取直链，或先转存到个人网盘后重试".to_string(),
+        }
     } else {
         ProtocolError::Api {
             status,
@@ -81,5 +91,26 @@ mod tests {
             .to_string()
             .starts_with("AUTH_EXPIRED:"));
         assert!(!classify_api(200, 31005, "file not found".into()).is_auth_expired());
+    }
+
+    #[test]
+    fn translates_download_size_limit_error() {
+        // 实际 HTTP 400 响应体中的 23018 藏在 message 文本里（HTTP 状态码非 2xx）
+        let err = classify_api(
+            400,
+            -1,
+            "HTTP 400 Bad Request: {\"status\":400,\"code\":23018,\"message\":\"download file size limit\"}".into(),
+        );
+        match err {
+            ProtocolError::Api { code, message, .. } => {
+                assert_eq!(code, 23018);
+                assert!(message.contains("下载大小限制"));
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+        assert!(matches!(
+            classify_api(400, 23018, "download file size limit".into()),
+            ProtocolError::Api { code: 23018, .. }
+        ));
     }
 }
