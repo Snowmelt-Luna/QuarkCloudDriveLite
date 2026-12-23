@@ -1,4 +1,4 @@
-//! 夸克网盘 Lite（Quark Cloud Drive Lite）桌面端 Rust 命令层。
+//! 夸克网盘 Lite（Quark-Clouddrive-Lite）桌面端 Rust 命令层。
 //!
 //! 这里只做 Tauri IPC 转发与状态管理：业务逻辑全部在 `quark-core` / `quark-protocol` / `quark-store`。
 
@@ -100,7 +100,11 @@ async fn fetch_account_snapshot(client: &QuarkClient) -> Result<AccountSnapshot,
     })
 }
 
-const DB_FILE_NAME: &str = "quark-cloud-drive-lite.db";
+const DB_FILE_NAME: &str = "quark-clouddrive-lite.db";
+/// 旧版本使用的数据库文件名（按新到旧）：v1.1.0 及更早品牌。
+const LEGACY_DB_FILE_NAMES: &[&str] = &["quark-cloud-drive-lite.db", "quarkdiskrs.db"];
+/// 旧版本使用的应用数据目录名（按新到旧）。
+const LEGACY_APP_DIRS: &[&str] = &["cn.quarkclouddrive.lite", "cn.quarkdiskrs.desktop"];
 
 /// 解析应用数据目录：
 /// - 便携模式：exe 同目录存在 `portable.flag` 且目录可写 → `<exe 目录>/data`
@@ -119,24 +123,27 @@ fn resolve_data_dir(app: &tauri::AppHandle) -> (PathBuf, bool) {
     (
         app.path()
             .app_data_dir()
-            .unwrap_or_else(|_| std::env::temp_dir().join("QuarkCloudDriveLite")),
+            .unwrap_or_else(|_| std::env::temp_dir().join("Quark-Clouddrive-Lite")),
         false,
     )
 }
 
-/// 从旧品牌（QuarkDiskRs）迁移数据库与凭据降级文件：
-/// 1. 便携模式：同目录 `quarkdiskrs.db` → 新库文件；
-/// 2. 安装模式：`%APPDATA%/cn.quarkdiskrs.desktop` → 新标识符目录。
+/// 从旧品牌/旧版本迁移数据库与凭据降级文件：
+/// 1. 便携模式：同目录旧库文件 → 新库文件；
+/// 2. 安装模式：`%APPDATA%/cn.quarkclouddrive.lite` 或 `cn.quarkdiskrs.desktop` → 新标识符目录。
 fn migrate_legacy_data(app: &tauri::AppHandle, data_dir: &Path) {
     let new_db = data_dir.join(DB_FILE_NAME);
     if new_db.exists() {
         return;
     }
     let copy_from = |old_dir: &Path| -> bool {
-        let old_db = old_dir.join("quarkdiskrs.db");
-        if !old_db.exists() {
+        let old_db = LEGACY_DB_FILE_NAMES
+            .iter()
+            .map(|name| old_dir.join(name))
+            .find(|path| path.exists());
+        let Some(old_db) = old_db else {
             return false;
-        }
+        };
         if std::fs::create_dir_all(data_dir).is_err() {
             return false;
         }
@@ -155,9 +162,12 @@ fn migrate_legacy_data(app: &tauri::AppHandle, data_dir: &Path) {
     }
     if let Ok(new_dir) = app.path().app_data_dir() {
         if let Some(parent) = new_dir.parent() {
-            let old_dir = parent.join("cn.quarkdiskrs.desktop");
-            if old_dir != data_dir && copy_from(&old_dir) {
-                eprintln!("已从旧品牌数据目录迁移到 {}", data_dir.display());
+            for old_name in LEGACY_APP_DIRS {
+                let old_dir = parent.join(old_name);
+                if old_dir != data_dir && copy_from(&old_dir) {
+                    eprintln!("已从旧品牌数据目录迁移到 {}", data_dir.display());
+                    break;
+                }
             }
         }
     }
@@ -178,7 +188,7 @@ fn default_download_dir(state: &AppState) -> PathBuf {
 fn app_info(state: State<'_, AppState>) -> serde_json::Value {
     json!({
         "name": "夸克网盘 Lite",
-        "english_name": "Quark Cloud Drive Lite",
+        "english_name": "Quark-Clouddrive-Lite",
         "version": env!("CARGO_PKG_VERSION"),
         "stage": "正式版",
         "data_dir": state.data_dir.to_string_lossy(),

@@ -1,4 +1,4 @@
-// 生成夸克网盘 Lite（Quark Cloud Drive Lite）应用图标（纯 Node，无第三方依赖）：深蓝渐变底 + 白环金尾的 Q 字徽标。
+// 生成夸克网盘 Lite（Quark-Clouddrive-Lite）应用图标（纯 Node，无第三方依赖）：深蓝渐变底 + 白环金尾的 Q 字徽标。
 // 用法：node scripts/gen-icons.mjs
 import { deflateSync } from "node:zlib";
 import { mkdirSync, writeFileSync } from "node:fs";

@@ -1,6 +1,6 @@
 # 常见问题 FAQ
 
-> 先在这里找答案；如果没有覆盖你的情况，欢迎到 [Issues](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/issues) 反馈（请勿附带 Cookie 或敏感信息）。
+> 先在这里找答案；如果没有覆盖你的情况，欢迎到 [Issues](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/issues) 反馈（请勿附带 Cookie 或敏感信息）。
 > 更完整的操作步骤见 **[使用指南](USER_GUIDE.md)**；凭据与数据安全的细节见 **[数据与安全说明](SECURITY.md)**。
 
 ## 目录
@@ -22,7 +22,7 @@
 
 ### Windows 提示「Windows 已保护你的电脑」怎么办？
 
-这是因为安装包还没有购买代码签名证书，属于正常提示。点击提示框里的「**更多信息**」，再点「**仍要运行**」即可继续安装或启动。请确认你是从本项目 [Releases 页面](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/releases) 下载的文件。
+这是因为安装包还没有购买代码签名证书，属于正常提示。点击提示框里的「**更多信息**」，再点「**仍要运行**」即可继续安装或启动。请确认你是从本项目 [Releases 页面](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/releases) 下载的文件。
 
 ### macOS / Linux 有安装包吗？
 
@@ -40,7 +40,7 @@ Windows 版依赖系统自带的 Microsoft Edge WebView2 运行时。Windows 11 
 
 1. 先在应用里 **设置 → 账号 → 退出登录**（会清除系统钥匙串里的会话）；
 2. 卸载应用（Windows 设置→应用 / macOS 拖到废纸篓 / Linux 卸载包或删除 AppImage）；
-3. 手动删除数据目录：Windows `%APPDATA%\cn.quarkclouddrive.lite`、macOS `~/Library/Application Support/cn.quarkclouddrive.lite`、Linux `~/.local/share/cn.quarkclouddrive.lite`（便携版则是 exe 旁的 `data\`）。
+3. 手动删除数据目录：Windows `%APPDATA%\cn.quark-clouddrive-lite`、macOS `~/Library/Application Support/cn.quark-clouddrive-lite`、Linux `~/.local/share/cn.quark-clouddrive-lite`（便携版则是 exe 旁的 `data\`）。
 
 数据目录里有什么、如何清理，见 [数据与安全说明 · 如何彻底清理本地数据](SECURITY.md#如何彻底清理本地数据)。
 
@@ -172,7 +172,7 @@ v1.1.0 起，云端带有 MD5 / SHA1 的文件在下载完成后会做哈希校�
 
 ### 分享解析或创建失败怎么办？
 
-分享相关接口来自社区实测归纳，**尚未用真实账号二次校准**。如果失败，界面会原样展示服务端返回的错误信息。请到 [Issues](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/issues) 提交时附上：
+分享相关接口来自社区实测归纳，**尚未用真实账号二次校准**。如果失败，界面会原样展示服务端返回的错误信息。请到 [Issues](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/issues) 提交时附上：
 
 - 分享链接的类型（自己的分享 / 别人的分享）与操作步骤；
 - 界面上显示的完整错误文本；

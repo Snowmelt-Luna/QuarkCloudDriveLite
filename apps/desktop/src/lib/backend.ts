@@ -268,7 +268,7 @@ export async function appInfo(): Promise<{
   try {
     return await call("app_info");
   } catch {
-    return { name: "夸克网盘 Lite", english_name: "Quark Cloud Drive Lite", version: "1.0.0", stage: "正式版" };
+    return { name: "夸克网盘 Lite", english_name: "Quark-Clouddrive-Lite", version: "1.0.0", stage: "正式版" };
   }
 }
 

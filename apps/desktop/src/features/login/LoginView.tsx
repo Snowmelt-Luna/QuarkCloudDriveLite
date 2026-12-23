@@ -135,7 +135,7 @@ export default function LoginView({ onLogin, notify }: Props) {
             <div className="login-brand-name">
               夸克网盘 <span className="brand-pill">Lite</span>
             </div>
-            <div className="login-brand-sub">Quark Cloud Drive Lite · 只保留核心的存储与传输</div>
+            <div className="login-brand-sub">Quark-Clouddrive-Lite · 只保留核心的存储与传输</div>
           </div>
         </div>
 

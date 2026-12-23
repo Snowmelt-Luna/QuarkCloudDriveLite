@@ -1,10 +1,10 @@
 <div align="center">
-  <img src="docs/screenshots/banner.png" alt="夸克网盘 Lite — Quark Cloud Drive Lite" width="100%" />
+  <img src="docs/screenshots/banner.png" alt="夸克网盘 Lite — Quark-Clouddrive-Lite" width="100%" />
 </div>
 
 <div align="center">
 
-[![Version](https://img.shields.io/badge/version-v1.1.0-8B6DF2?style=flat-square)](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/releases)
+[![Version](https://img.shields.io/badge/version-v1.1.0-8B6DF2?style=flat-square)](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/releases)
 [![License](https://img.shields.io/badge/license-MIT-2F9E6E?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square)](#下载安装)
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app)
@@ -20,18 +20,18 @@
 - **干净、透明、克制**：登录态只存在系统钥匙串，只访问夸克自有域名，不绕过会员、限速、付费能力与人机校验。
 
 > [!TIP]
-> 不想看文档，只想马上用？到 **[Releases](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/releases)** 下载安装包或 Windows 绿色便携版，打开后用夸克 App 扫码即可登录。
+> 不想看文档，只想马上用？到 **[Releases](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/releases)** 下载安装包或 Windows 绿色便携版，打开后用夸克 App 扫码即可登录。
 
 ---
 
 ## 下载安装
 
-前往 **[Releases 页面](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/releases/latest)** 选择适合你系统的版本：
+前往 **[Releases 页面](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/releases/latest)** 选择适合你系统的版本：
 
 | 你的设备 | 推荐下载 | 说明 |
 |---|---|---|
-| Windows 10 / 11 x64 | **安装版**：`QuarkCloudDriveLite_*_x64-setup.exe` 或 `.msi` | 一路下一步安装；依赖系统自带的 WebView2 运行时 |
-| Windows 10 / 11 x64 | **绿色便携版**：`QuarkCloudDriveLite_*_windows-x64_portable.zip` | 解压即用；数据保存在程序旁的 `data\` 文件夹，可整体拷进 U 盘 |
+| Windows 10 / 11 x64 | **安装版**：`Quark-Clouddrive-Lite_*_x64-setup.exe` 或 `.msi` | 一路下一步安装；依赖系统自带的 WebView2 运行时 |
+| Windows 10 / 11 x64 | **绿色便携版**：`Quark-Clouddrive-Lite_*_windows-x64_portable.zip` | 解压即用；数据保存在程序旁的 `data\` 文件夹，可整体拷进 U 盘 |
 > [!NOTE]
 > 当前自动构建**仅提供 Windows 版**。macOS 与 Linux 暂不提供官方安装包，可按 [开发文档](docs/DEVELOPMENT.md) 自行构建。
 >
@@ -86,7 +86,7 @@
 
 ## 三分钟上手
 
-1. **安装并启动**：从 [Releases](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/releases/latest) 下载对应版本并打开。
+1. **安装并启动**：从 [Releases](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/releases/latest) 下载对应版本并打开。
 2. **登录**：用手机夸克 App 扫描窗口里的二维码并确认；也可以在「Cookie 导入」中粘贴网页会话 Cookie（备用方案）。
 3. **开始使用**：
    - 把本地文件 / 文件夹**直接拖进窗口**，就会上传到当前文件夹；
@@ -151,7 +151,7 @@
 <details>
 <summary><b>绿色便携版怎么用？换电脑还能用吗？</b></summary>
 
-解压后双击 `QuarkCloudDriveLite.exe` 即可，数据库、设置和下载都在同目录 `data\` 下，整个文件夹可以拷到 U 盘。登录凭据保存在系统钥匙串中，换电脑需要重新登录一次。详见 [使用指南 · 便携模式](docs/USER_GUIDE.md#便携模式与数据目录)。
+解压后双击 `Quark-Clouddrive-Lite.exe` 即可，数据库、设置和下载都在同目录 `data\` 下，整个文件夹可以拷到 U 盘。登录凭据保存在系统钥匙串中，换电脑需要重新登录一次。详见 [使用指南 · 便携模式](docs/USER_GUIDE.md#便携模式与数据目录)。
 </details>
 
 <details>
@@ -185,7 +185,7 @@
 
 ## 已知限制
 
-- 分享相关接口来自社区实测归纳，尚未用真实账号二次校准；如果解析或创建失败，欢迎带着错误提示到 [Issues](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/issues) 反馈（**请不要附带 Cookie 或含敏感信息的截图**）。
+- 分享相关接口来自社区实测归纳，尚未用真实账号二次校准；如果解析或创建失败，欢迎带着错误提示到 [Issues](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/issues) 反馈（**请不要附带 Cookie 或含敏感信息的截图**）。
 - 隐私空间是「独立密码 + 独立网盘目录」实现，并非夸克官方隐私空间专用接口。
 - 安装包未签名（见上文提示）；自动更新暂未接入，请关注 Releases 页面。
 - 当前仅提供 Windows 自动构建产物；macOS / Linux 可按开发文档自行构建。
@@ -198,8 +198,8 @@
 欢迎提交 Issue 和 Pull Request。开发环境搭建、测试命令、代码结构与发版流程见 **[开发与构建](docs/DEVELOPMENT.md)**。
 
 ```bash
-git clone https://github.com/Snowmelt-Luna/QuarkCloudDriveLite.git
-cd QuarkCloudDriveLite
+git clone https://github.com/Snowmelt-Luna/quark-clouddrive-lite.git
+cd quark-clouddrive-lite
 cargo test --workspace                # 核心库 24 个测试（本地假服务，无需真实账号）
 cd apps/desktop && npm install && npm run tauri dev
 ```

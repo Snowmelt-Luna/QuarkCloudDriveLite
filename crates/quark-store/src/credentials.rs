@@ -18,9 +18,9 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Result, StoreError};
 
 /// 系统钥匙串中的服务名。
-pub const SERVICE_NAME: &str = "cn.quarkclouddrive.lite";
-/// 兼容旧品牌（QuarkDiskRs）写入的钥匙串条目：读取时可回退，写入只使用新服务名。
-const LEGACY_SERVICES: &[&str] = &["cn.quarkdiskrs.desktop"];
+pub const SERVICE_NAME: &str = "cn.quark-clouddrive-lite";
+/// 兼容旧品牌写入的钥匙串条目：读取时可回退，写入只使用新服务名。
+const LEGACY_SERVICES: &[&str] = &["cn.quarkclouddrive.lite", "cn.quarkdiskrs.desktop"];
 /// 登录会话 Cookie 的凭据键名。
 pub const SESSION_COOKIE_KEY: &str = "session-cookie";
 

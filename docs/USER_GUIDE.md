@@ -26,16 +26,16 @@
 
 ### Windows 安装版（推荐给大多数用户）
 
-1. 从 [Releases 页面](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/releases/latest) 下载 `QuarkCloudDriveLite_*_x64-setup.exe`（或 `.msi`）。
+1. 从 [Releases 页面](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/releases/latest) 下载 `Quark-Clouddrive-Lite_*_x64-setup.exe`（或 `.msi`）。
 2. 双击运行安装程序，按提示下一步即可。
 3. 首次打开如果出现蓝色 SmartScreen 提示，点击「更多信息 → 仍要运行」（安装包尚未做代码签名）。
 4. 应用依赖系统自带的 **WebView2 运行时**：Windows 11 和保持更新的 Windows 10 都已经自带；如果启动时报缺少 WebView2，请到微软官网安装「WebView2 Runtime」后再打开。
 
 ### Windows 绿色便携版
 
-1. 下载 `QuarkCloudDriveLite_*_windows-x64_portable.zip` 并解压到**可写目录**（例如 `D:\Apps\QuarkCloudDriveLite`，不要放进 `C:\Program Files`）。
-2. 解压后目录里应包含：`QuarkCloudDriveLite.exe`、`portable.flag`、`README.txt`。
-3. 双击 `QuarkCloudDriveLite.exe` 即可使用，不会写入注册表，也不需要管理员权限。
+1. 下载 `Quark-Clouddrive-Lite_*_windows-x64_portable.zip` 并解压到**可写目录**（例如 `D:\Apps\Quark-Clouddrive-Lite`，不要放进 `C:\Program Files`）。
+2. 解压后目录里应包含：`Quark-Clouddrive-Lite.exe`、`portable.flag`、`README.txt`。
+3. 双击 `Quark-Clouddrive-Lite.exe` 即可使用，不会写入注册表，也不需要管理员权限。
 4. 因为存在 `portable.flag`，数据库、设置和下载都会落在程序旁的 `data\` 文件夹里，整个文件夹可以复制到 U 盘带走。
 5. 压缩包旁边有同名的 `.sha256` 文件，可在 PowerShell 中用 `Get-FileHash <压缩包> -Algorithm SHA256` 校验完整性。
 
@@ -300,7 +300,7 @@
 3. 点击创建后，客户端会生成分享链接并保存一条记录到「我的分享」列表中，可复制链接或取消分享。
 
 > [!NOTE]
-> 分享接口来自社区实测归纳，**尚未用真实账号二次校准**。如果解析或创建时出现错误，界面会原样显示服务端返回的信息，欢迎把错误文本反馈到 [Issues](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/issues)，帮助我们校准接口。
+> 分享接口来自社区实测归纳，**尚未用真实账号二次校准**。如果解析或创建时出现错误，界面会原样显示服务端返回的信息，欢迎把错误文本反馈到 [Issues](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/issues)，帮助我们校准接口。
 
 ---
 
@@ -424,16 +424,16 @@
 
 | 运行方式 | 数据目录位置 |
 |---|---|
-| Windows 安装版 | `%APPDATA%\cn.quarkclouddrive.lite` |
+| Windows 安装版 | `%APPDATA%\cn.quark-clouddrive-lite` |
 | Windows 便携版（存在 `portable.flag`） | 程序所在目录下的 `data\` |
-| macOS | `~/Library/Application Support/cn.quarkclouddrive.lite` |
-| Linux | `~/.local/share/cn.quarkclouddrive.lite` |
+| macOS | `~/Library/Application Support/cn.quark-clouddrive-lite` |
+| Linux | `~/.local/share/cn.quark-clouddrive-lite` |
 
 在 **设置 → 关于 → 数据目录** 中可以查看到当前实际使用的路径，并点右侧按钮直接打开。
 
 数据目录里主要有：
 
-- `quark-cloud-drive-lite.db`：SQLite 数据库，保存传输任务、设置、同步对和分享记录；
+- `quark-clouddrive-lite.db`：SQLite 数据库，保存传输任务、设置、同步对和分享记录；
 - `downloads/`：没有单独设置下载目录时的默认下载位置；
 - 你自己指定的下载目录（如果在设置里改过）。
 
@@ -441,7 +441,7 @@
 
 ### 旧版本数据迁移
 
-如果你曾使用过早期品牌版本（数据目录为 `cn.quarkdiskrs.desktop` 或旧文件名 `quarkdiskrs.db`），新版本首次启动时会自动把旧数据库和凭据复制到新位置，无需手动处理；旧钥匙串凭据也做了兼容读取。
+如果你曾使用过旧名称版本（数据目录为 `cn.quarkclouddrive.lite`、数据库 `quark-cloud-drive-lite.db`）或更早品牌版本（`cn.quarkdiskrs.desktop`、`quarkdiskrs.db`），新版本首次启动时会自动把旧数据库和凭据复制到新位置，无需手动处理；旧钥匙串条目也做了兼容读取。
 
 ### 便携版注意事项
 
@@ -455,13 +455,13 @@
 
 ### 升级
 
-- 到 [Releases 页面](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/releases) 下载新版本安装包，直接覆盖安装即可，数据库与设置会保留。
+- 到 [Releases 页面](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/releases) 下载新版本安装包，直接覆盖安装即可，数据库与设置会保留。
 - 便携版只需用新压缩包里的 exe 覆盖旧 exe（保留 `portable.flag` 与 `data\` 文件夹）。
 - 当前未接入自动更新，请留意 Releases 页面。
 
 ### 反馈问题
 
-到 [Issues](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/issues) 提交问题。为了更快定位，请附上：
+到 [Issues](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/issues) 提交问题。为了更快定位，请附上：
 
 1. 问题现象与复现步骤（越具体越好）；
 2. 界面上的完整错误提示文字；
@@ -471,7 +471,7 @@
 ### 卸载与清理
 
 - Windows 安装版：在「设置 → 应用」里卸载，或使用安装目录中的卸载程序。
-- 卸载后如果还想清理本机数据，可手动删除上表对应的数据目录，并在系统钥匙串 / 凭据管理器中删除 `cn.quarkclouddrive.lite` 条目。
+- 卸载后如果还想清理本机数据，可手动删除上表对应的数据目录，并在系统钥匙串 / 凭据管理器中删除 `cn.quark-clouddrive-lite` 条目。
 - 若在退出登录前就卸载了应用，建议重新安装并退出登录，或用系统凭据管理器手动清理，避免登录会话残留在本机。
 
 更多排查步骤见 **[常见问题 FAQ](FAQ.md)**。

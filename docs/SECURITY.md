@@ -17,12 +17,12 @@
 
 ## 凭据是如何保存的
 
-- 登录成功后，客户端把**夸克网页会话 Cookie** 保存到系统钥匙串的 `cn.quarkclouddrive.lite` 服务项下（Windows Credential Manager / macOS Keychain / Linux Secret Service）。
+- 登录成功后，客户端把**夸克网页会话 Cookie** 保存到系统钥匙串的 `cn.quark-clouddrive-lite` 服务项下（Windows Credential Manager / macOS Keychain / Linux Secret Service）。
 - 应用启动时会从钥匙串读取会话并校验；`__puus` 在会话使用过程中轮换后，新值会写回钥匙串。
 - 点击「退出登录」会从钥匙串删除该条目并清空内存里的会话。
 - 如果当前系统无法使用钥匙串（例如极简 Linux 无 Secret Service 环境），登录会直接报错并提示写入失败，**不会退回到明文文件保存**。
   - 说明：核心库 `quark-store` 另外实现了可选的加密文件降级（Argon2id 派生密钥 + XChaCha20-Poly1305 加密），但它需要显式配置主密码；桌面端当前没有开启主密码流程，因此不会在数据目录生成凭据文件。
-- 旧品牌（`cn.quarkdiskrs.desktop`）的钥匙串条目会在升级后被兼容读取，但新凭据只写入新服务项。
+- 旧版本（`cn.quarkclouddrive.lite`、`cn.quarkdiskrs.desktop`）的钥匙串条目会在升级后被兼容读取，但新凭据只写入新服务项 `cn.quark-clouddrive-lite`。
 
 > [!WARNING]
 > 请像保护账号密码一样保护你的 Cookie：不要粘贴到聊天记录、Issue、截图或任何公开位置。如果你怀疑泄露，请在夸克 App / 网页端退出所有设备登录，使旧会话失效。
@@ -48,17 +48,17 @@
 
 | 系统 | 默认数据目录 |
 |---|---|
-| Windows 安装版 | `%APPDATA%\cn.quarkclouddrive.lite` |
+| Windows 安装版 | `%APPDATA%\cn.quark-clouddrive-lite` |
 | Windows 便携版 | 程序所在目录下的 `data\`（存在 `portable.flag` 时） |
-| macOS | `~/Library/Application Support/cn.quarkclouddrive.lite` |
-| Linux | `~/.local/share/cn.quarkclouddrive.lite` |
+| macOS | `~/Library/Application Support/cn.quark-clouddrive-lite` |
+| Linux | `~/.local/share/cn.quark-clouddrive-lite` |
 
 目录与浏览器本地存储中的内容：
 
 | 位置 | 内容 | 是否敏感 |
 |---|---|---|
-| 系统钥匙串 `cn.quarkclouddrive.lite` | 夸克会话 Cookie | **高**（等同账号登录态） |
-| 数据目录 `quark-cloud-drive-lite.db` | 传输任务与断点进度、设置项（下载目录、并发、限速等）、同步对、分享记录、隐私空间密码哈希 | 中（含文件路径与文件名） |
+| 系统钥匙串 `cn.quark-clouddrive-lite` | 夸克会话 Cookie | **高**（等同账号登录态） |
+| 数据目录 `quark-clouddrive-lite.db` | 传输任务与断点进度、设置项（下载目录、并发、限速等）、同步对、分享记录、隐私空间密码哈希 | 中（含文件路径与文件名） |
 | 数据目录 `downloads\`（或你自定义的下载目录） | 下载得到的文件、并行下载临时文件 `.qdrpart` | 取决于文件内容 |
 | 应用 WebView 本地存储 | 标签页组合、最近文件、快速访问固定项、主题与密度偏好 | 低 |
 | 日志 / 控制台输出 | 仅启动信息与错误消息，**不包含 Cookie** | — |
@@ -93,10 +93,10 @@
 1. **退出登录**：打开应用 → 设置 → 账号 → 退出登录。这会删除钥匙串中的会话条目。
 2. **卸载应用**（如不再使用）。
 3. **删除数据目录**：
-   - Windows：删除 `%APPDATA%\cn.quarkclouddrive.lite`（便携版删除 `data\`）；
-   - macOS：删除 `~/Library/Application Support/cn.quarkclouddrive.lite`；
-   - Linux：删除 `~/.local/share/cn.quarkclouddrive.lite`。
-4. **检查系统钥匙串**：若曾在未退出登录的情况下卸载，请在 Windows「凭据管理器 → Windows 凭据」中删除 `cn.quarkclouddrive.lite`，或在 macOS「钥匙串访问」中搜索并删除对应条目。
+   - Windows：删除 `%APPDATA%\cn.quark-clouddrive-lite`（便携版删除 `data\`）；
+   - macOS：删除 `~/Library/Application Support/cn.quark-clouddrive-lite`；
+   - Linux：删除 `~/.local/share/cn.quark-clouddrive-lite`。
+4. **检查系统钥匙串**：若曾在未退出登录的情况下卸载，请在 Windows「凭据管理器 → Windows 凭据」中删除 `cn.quark-clouddrive-lite`，或在 macOS「钥匙串访问」中搜索并删除对应条目。
 5. **下载的文件**不会因清理数据目录之外的操作被删除；如果你自定义了下载目录，请自行处理，并留意未完成的 `.qdrpart` 临时文件。
 
 清理本机数据不会删除云端网盘中的任何文件；如需清理云端数据，请在文件页或回收站中操作，或使用夸克官方客户端。
@@ -109,7 +109,7 @@
 - Windows 绿色便携版压缩包附带 `.sha256` 校验值；下载后可自行核对：
 
 ```powershell
-Get-FileHash .\QuarkCloudDriveLite_1.1.0_windows-x64_portable.zip -Algorithm SHA256
+Get-FileHash .\Quark-Clouddrive-Lite_1.1.0_windows-x64_portable.zip -Algorithm SHA256
 ```
 
 - 当前安装包**未做代码签名**。请只从本项目 GitHub Releases 页面下载，不要使用来源不明的二次打包版本。
@@ -118,6 +118,6 @@ Get-FileHash .\QuarkCloudDriveLite_1.1.0_windows-x64_portable.zip -Algorithm SHA
 
 ## 报告安全问题
 
-如果你发现涉及凭据泄露、认证绕过、数据越权或依赖漏洞的安全问题，请**不要直接公开带复现细节的 Issue**。可以先通过 GitHub 的私密渠道（仓库 Security 页或维护者公开联系方式）联系维护者；一般使用问题与接口报错则欢迎正常提交 [Issues](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/issues)。
+如果你发现涉及凭据泄露、认证绕过、数据越权或依赖漏洞的安全问题，请**不要直接公开带复现细节的 Issue**。可以先通过 GitHub 的私密渠道（仓库 Security 页或维护者公开联系方式）联系维护者；一般使用问题与接口报错则欢迎正常提交 [Issues](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/issues)。
 
 > 本项目为第三方个人账号文件管理客户端，与夸克官方无任何关联。接口来自夸克网页端，可能随官方调整而失效；使用风险由你自行承担。

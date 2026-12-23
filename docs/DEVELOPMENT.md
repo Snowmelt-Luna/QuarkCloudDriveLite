@@ -19,7 +19,7 @@
 ## 仓库结构
 
 ```
-QuarkCloudDriveLite/
+Quark-Clouddrive-Lite/
 ├─ Cargo.toml                     # Rust workspace（版本 1.1.0）
 ├─ crates/
 │  ├─ quark-protocol/             # 夸克 HTTP 协议：端点集中定义、Cookie 轮换、模型、扫码登录、文件/上传/下载/分享
@@ -196,7 +196,7 @@ apps/desktop/src/
 - 分享：`share_parse`、`share_save`、`share_create`、`list_shares`、`delete_share`
 - 隐私空间：`privacy_status`、`privacy_setup`、`privacy_unlock`、`privacy_lock`、`privacy_list`、`privacy_upload`、`privacy_download`
 
-默认数据目录解析顺序：便携模式（exe 同目录存在 `portable.flag`）→ `<exe>/data`；否则使用系统应用数据目录。启动时会把旧品牌目录（`cn.quarkdiskrs.desktop` / `quarkdiskrs.db`）迁移到新位置。传输引擎通过 `EngineSettings` 持久化 `max_tasks`（默认 2）、`download_connections`（默认 3）、`rate_limit_kbps`；进度与状态通过 `transfer-event` 事件推送到前端。
+默认数据目录解析顺序：便携模式（exe 同目录存在 `portable.flag`）→ `<exe>/data`；否则使用系统应用数据目录。启动时会把旧版本目录与数据库（`cn.quarkclouddrive.lite` / `quark-cloud-drive-lite.db`、`cn.quarkdiskrs.desktop` / `quarkdiskrs.db`）迁移到新位置。传输引擎通过 `EngineSettings` 持久化 `max_tasks`（默认 2）、`download_connections`（默认 3）、`rate_limit_kbps`；进度与状态通过 `transfer-event` 事件推送到前端。
 
 ## 协议层速查
 

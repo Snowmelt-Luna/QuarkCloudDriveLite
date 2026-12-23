@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    quark_cloud_drive_lite_lib::run()
+    quark_clouddrive_lite_lib::run()
 }

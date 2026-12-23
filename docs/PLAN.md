@@ -1,4 +1,4 @@
-# 夸克网盘 Lite（Quark Cloud Drive Lite）项目大纲（v1 定稿）
+# 夸克网盘 Lite（Quark-Clouddrive-Lite）项目大纲（v1 定稿）
 
 > 面向开发者的技术记录：产品决策、里程碑与真账号协议实测。普通用户请先看 [使用指南](USER_GUIDE.md)，遇到问题查 [FAQ](FAQ.md)，开发与构建见 [开发文档](DEVELOPMENT.md)。
 
@@ -22,7 +22,7 @@
 ## 2. Workspace 结构
 
 ```
-QuarkCloudDriveLite/
+Quark-Clouddrive-Lite/
 ├─ Cargo.toml                 # Rust workspace
 ├─ crates/
 │  ├─ quark-protocol/         # 夸克 HTTP 协议：登录/Cookie 轮换/文件 API/上传 OSS/下载 CDN/分享/隐私空间
@@ -152,7 +152,7 @@ QuarkCloudDriveLite/
 
 ## 9. v1.1.0 交付记录（2026-12-23）
 
-- **协议层**：新增 `ProtocolError::Unauthorized` 与 `classify_api`，识别 HTTP 401 / code 31001 / "require login" 等登录态失效信号；UA 同步为 `QuarkCloudDriveLite/1.1`。
+- **协议层**：新增 `ProtocolError::Unauthorized` 与 `classify_api`，识别 HTTP 401 / code 31001 / "require login" 等登录态失效信号；UA 同步为 `Quark-Clouddrive-Lite/1.1`。
 - **核心层**：`TransferEngine::enqueue_download` 接收可选 MD5/SHA1（存于 `tasks.extra`），下载完成后流式计算并比对，不一致则删除坏文件并返回 `CoreError::ChecksumMismatch`；单连接、并行下载与断点续传三条路径均已覆盖。
 - **Tauri 命令层**：全局 `api_err` 识别 `AUTH_EXPIRED` 并 `emit("auth-expired")`；`auth_status` / `refresh_account` 成功后写回轮换 Cookie；下载相关命令透传校验值，隐私任务合并保留校验字段。
 - **前端**：监听 `auth-expired` 弹出「登录已过期」对话框；三层设计令牌与对比度达标（正文/辅助文字 ≥ 4.5:1），字重仅 400/500，移除装饰性渐变；下载接口透传校验值。

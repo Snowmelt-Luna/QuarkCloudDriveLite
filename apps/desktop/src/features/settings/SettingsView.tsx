@@ -433,7 +433,7 @@ export default function SettingsView({
               <div className="panel-head">
                 <div>
                   <div className="panel-title">关于 夸克网盘 Lite</div>
-                  <div className="panel-sub">Quark Cloud Drive Lite</div>
+                  <div className="panel-sub">Quark-Clouddrive-Lite</div>
                 </div>
               </div>
               <div className="settings-body">

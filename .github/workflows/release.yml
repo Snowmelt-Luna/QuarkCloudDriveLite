@@ -65,14 +65,14 @@ jobs:
           tagName: ${{ steps.tag.outputs.tag }}
           releaseName: "夸克网盘 Lite v__VERSION__"
           releaseBody: |
-            夸克网盘 Lite v__VERSION__ · Quark Cloud Drive Lite · 第三方夸克网盘轻量桌面客户端（非官方）
+            夸克网盘 Lite v__VERSION__ · Quark-Clouddrive-Lite · 第三方夸克网盘轻量桌面客户端（非官方）
 
             ## 下载（当前仅提供 Windows 版）
-            - Windows：NSIS 安装包（.exe）或 MSI；另有绿色便携版 `QuarkCloudDriveLite_<版本>_windows-x64_portable.zip`
-            - macOS / Linux：暂未提供自动构建产物，可按 [开发文档](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/blob/main/docs/DEVELOPMENT.md) 自行构建
+            - Windows：NSIS 安装包（.exe）或 MSI；另有绿色便携版 `Quark-Clouddrive-Lite_<版本>_windows-x64_portable.zip`
+            - macOS / Linux：暂未提供自动构建产物，可按 [开发文档](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/blob/main/docs/DEVELOPMENT.md) 自行构建
 
             ## 绿色便携版用法
-            解压后双击 `QuarkCloudDriveLite.exe`，数据保存在同目录 `data\` 文件夹，可整体拷贝到 U 盘；需要系统自带 WebView2 运行时。
+            解压后双击 `Quark-Clouddrive-Lite.exe`，数据保存在同目录 `data\` 文件夹，可整体拷贝到 U 盘；需要系统自带 WebView2 运行时。
 
             ## 首次打开提示
             当前安装包未做代码签名：Windows SmartScreen 选择“更多信息 → 仍要运行”。
@@ -87,32 +87,32 @@ jobs:
         shell: pwsh
         run: |
           $ver = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
-          $stage = "portable/QuarkCloudDriveLite_${ver}_windows-x64_portable"
+          $stage = "portable/Quark-Clouddrive-Lite_${ver}_windows-x64_portable"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
           $candidates = @(
-            "apps/desktop/src-tauri/target/release/QuarkCloudDriveLite.exe",
-            "apps/desktop/src-tauri/target/release/quark-cloud-drive-lite-desktop.exe"
+            "apps/desktop/src-tauri/target/release/Quark-Clouddrive-Lite.exe",
+            "apps/desktop/src-tauri/target/release/quark-clouddrive-lite-desktop.exe"
           )
           $exe = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $exe) { throw "未找到 release 构建产物 exe" }
-          Copy-Item $exe "$stage/QuarkCloudDriveLite.exe"
+          Copy-Item $exe "$stage/Quark-Clouddrive-Lite.exe"
 
           # 便携模式标记：存在该文件时数据目录改为 exe 同目录下 data\
           New-Item -ItemType File -Path "$stage/portable.flag" -Force | Out-Null
 
           @"
-          夸克网盘 Lite (Quark Cloud Drive Lite) v$ver - Windows portable (green) edition
+          夸克网盘 Lite (Quark-Clouddrive-Lite) v$ver - Windows portable (green) edition
           1. Extract to any writable folder (do NOT put it in C:\Program Files).
-          2. Double-click QuarkCloudDriveLite.exe. All data (SQLite DB, settings, downloads) stays in .\data\ next to the exe, so the whole folder can be moved to a USB drive.
+          2. Double-click Quark-Clouddrive-Lite.exe. All data (SQLite DB, settings, downloads) stays in .\data\ next to the exe, so the whole folder can be moved to a USB drive.
           3. Requires Microsoft Edge WebView2 Runtime (already present on Windows 11 / up-to-date Windows 10).
           4. This is an unsigned third-party client, NOT affiliated with Quark. Use at your own risk.
           "@ | Set-Content -Path "$stage/README.txt" -Encoding UTF8
 
-          $zip = "portable/QuarkCloudDriveLite_${ver}_windows-x64_portable.zip"
+          $zip = "portable/Quark-Clouddrive-Lite_${ver}_windows-x64_portable.zip"
           Compress-Archive -Path $stage -DestinationPath $zip -Force
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  QuarkCloudDriveLite_${ver}_windows-x64_portable.zip" | Set-Content "$zip.sha256" -Encoding ASCII
+          "$hash  Quark-Clouddrive-Lite_${ver}_windows-x64_portable.zip" | Set-Content "$zip.sha256" -Encoding ASCII
 
       - name: Upload Windows portable zip to release
         if: matrix.platform == 'windows-latest'

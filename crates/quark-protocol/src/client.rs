@@ -18,7 +18,7 @@ use crate::endpoints::*;
 use crate::error::{classify_api, ProtocolError, Result};
 use crate::model::*;
 
-const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 QuarkCloudDriveLite/1.1";
+const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Quark-Clouddrive-Lite/1.1";
 
 /// 客户端配置：默认指向夸克线上域名，测试时可整体指向本地 testkit。
 #[derive(Debug, Clone)]
