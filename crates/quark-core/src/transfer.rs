@@ -501,6 +501,8 @@ impl TransferEngine {
                     }
                 }
             }
+            // 确保缓冲数据刷入 OS，再读取文件长度/校验，避免 metadata 读到旧长度触发重复追加
+            file.flush().await?;
             if let Some(err) = interrupted {
                 if attempt < max_attempts {
                     offset = tokio::fs::metadata(&dest).await.map(|m| m.len()).unwrap_or(offset);
@@ -755,6 +757,8 @@ impl TransferEngine {
                             }
                         }
                     }
+                    // 分片写入完成后先 flush，确保 rename 后的完整性校验读到真实数据
+                    file.flush().await?;
                     if interrupted || pos <= end {
                         if attempt == max_attempts {
                             return Err(CoreError::InvalidArgument(format!(
