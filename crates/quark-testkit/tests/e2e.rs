@@ -360,6 +360,11 @@ async fn download_checksum_verification() {
         .unwrap();
     assert_eq!(wait_terminal(&store, &bad_task.id).await, TransferState::Failed);
     let failed = store.get_task(&bad_task.id).unwrap().unwrap();
-    assert!(failed.error.unwrap_or_default().contains("SHA1"));
+    assert!(
+        failed.error.as_deref().unwrap_or_default().contains("SHA1"),
+        "期望 SHA1 校验失败，实际 state={:?} error={:?}",
+        failed.state,
+        failed.error
+    );
     assert!(!bad_dir.join("源.bin").exists(), "校验失败应删除损坏文件");
 }
