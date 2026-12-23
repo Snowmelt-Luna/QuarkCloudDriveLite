@@ -168,3 +168,11 @@ Quark-Clouddrive-Lite/
 - **存储与性能**：SQLite 增加 `PRAGMA synchronous=NORMAL`；单连接下载进度写库与进度事件按 512 KB / 250 ms 节流；并行段进度事件按 250 ms 节流，完成时强制落库最终进度。
 - **分享接口校准**：`share_create` 增加 `support_error_code:["41060"]`、移除非官方 `expire_days`；`share_delete` 仅发 `share_ids`。
 - **验证**：`cargo test --workspace` 28 通过、`src-tauri cargo check` 无警告、`npm run build` 通过；src-tauri 新增 `resets_only_stale_portable_download_dir` 测试。
+
+## 11. v1.1.3 交付记录（2026-12-23）
+
+- **并行下载断点续传**：`run_download_parallel` 改为固定分片（1/4/8 MiB，只依赖文件大小）+ worker 池领取分片；分片已落盘字节数写入 `<文件>.qdrpart.state`（`.tmp` 原子 rename），暂停/取消/失败保留 `.qdrpart` 与状态文件，恢复时只请求未完成区间并先对齐任务表/UI 进度；完成后 rename 目标并清理状态文件，校验失败同时清理。`run_download` 在存在合法断点时即使连接数为 1 也走续传路径，走单连接前清理残留并行临时文件。
+- **右键菜单去重**：`FilesView.buildFileCtxItems` 对不可预览文件只保留一个「下载」（Enter 且与多选联动），可预览文件保留「预览」+「下载」，目录保留「打开」。
+- **安装版默认下载目录**：`AppState.default_download_root` 启动时解析，安装版取 `app.path().download_dir()`（用户「下载」文件夹，失败回退数据目录 `downloads`），便携版保持 `<data>/downloads`；设置页占位文案与 README / USER_GUIDE / FAQ / SECURITY / DEVELOPMENT 同步。
+- **顺带修正**：恢复 `package-lock.json` 中 `picocolors` 被先前 replace_all 误改的版本号（1.1.2 → 1.1.1，与 resolved 一致）。
+- **验证**：`cargo test --workspace` 29 通过（e2e 新增 `parallel_download_pause_and_resume_keeps_progress`）、`src-tauri` 测试 2 通过（新增 `install_mode_defaults_to_user_downloads_and_portable_stays_local`）、`cargo check` 无警告、`npm run build` 通过。

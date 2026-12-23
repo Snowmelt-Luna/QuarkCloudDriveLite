@@ -20,7 +20,7 @@
 
 ```
 Quark-Clouddrive-Lite/
-├─ Cargo.toml                     # Rust workspace（版本 1.1.2）
+├─ Cargo.toml                     # Rust workspace（版本 1.1.3）
 ├─ crates/
 │  ├─ quark-protocol/             # 夸克 HTTP 协议：端点集中定义、Cookie 轮换、模型、扫码登录、文件/上传/下载/分享
 │  ├─ quark-core/                 # 传输引擎（队列/并发/限速/多连接/断点/重试/事件）、文件哈希、同步冲突规划
@@ -108,14 +108,14 @@ npm run build          # tsc --noEmit && vite build
 cargo test --workspace
 ```
 
-当前共 **28 个测试**，全部走 `quark-testkit` 本地假服务：
+当前共 **29 个测试**，全部走 `quark-testkit` 本地假服务：
 
 | crate | 测试数 | 覆盖内容 |
 |---|---|---|
 | `quark-core` | 5 | 哈希、断点计算、同步冲突规划、文件名清洗等 |
 | `quark-protocol` | 9 | Cookie 解析与 `__puus` 轮换、API 信封、模型归一化、下载客户端 UA 与 23018 转译等 |
 | `quark-store` | 6 | SQLite 任务 / 设置 / 同步对 / 分享 CRUD |
-| `quark-testkit`（e2e） | 8 | 扫码登录换 Cookie、鉴权失败、目录 CRUD、分片上传、秒传、下载与断点续传、多连接并行下载、全盘搜索 / 移动 / 复制 / 回收站恢复与彻底删除 |
+| `quark-testkit`（e2e） | 9 | 扫码登录换 Cookie、鉴权失败、目录 CRUD、分片上传、秒传、下载与断点续传、多连接并行下载与暂停续传、全盘搜索 / 移动 / 复制 / 回收站恢复与彻底删除 |
 
 手工启动假服务与探针：
 
@@ -196,7 +196,7 @@ apps/desktop/src/
 - 分享：`share_parse`、`share_save`、`share_create`、`list_shares`、`delete_share`
 - 隐私空间：`privacy_status`、`privacy_setup`、`privacy_unlock`、`privacy_lock`、`privacy_list`、`privacy_upload`、`privacy_download`
 
-默认数据目录解析顺序：便携模式（exe 同目录存在 `portable.flag`）→ `<exe>/data`；否则使用系统应用数据目录。启动时会把旧版本目录与数据库（`cn.quarkclouddrive.lite` / `quark-cloud-drive-lite.db`、`cn.quarkdiskrs.desktop` / `quarkdiskrs.db`）迁移到新位置。传输引擎通过 `EngineSettings` 持久化 `max_tasks`（默认 2）、`download_connections`（默认 8，上限 16）、`rate_limit_kbps`；进度与状态通过 `transfer-event` 事件推送到前端（进度写库与事件按 512 KB / 250 ms 节流）。
+默认数据目录解析顺序：便携模式（exe 同目录存在 `portable.flag`）→ `<exe>/data`；否则使用系统应用数据目录。启动时会把旧版本目录与数据库（`cn.quarkclouddrive.lite` / `quark-cloud-drive-lite.db`、`cn.quarkdiskrs.desktop` / `quarkdiskrs.db`）迁移到新位置。默认下载根目录：安装版取系统用户「下载」文件夹（`app.path().download_dir()`，失败回退数据目录 `downloads`），便携版固定为 `<data>/downloads`。传输引擎通过 `EngineSettings` 持久化 `max_tasks`（默认 2）、`download_connections`（默认 8，上限 16）、`rate_limit_kbps`；进度与状态通过 `transfer-event` 事件推送到前端（进度写库与事件按 512 KB / 250 ms 节流）。并行下载按固定分片（1–8 MiB，只依赖文件大小）写入 `<文件>.qdrpart`，分片进度持久化到 `<文件>.qdrpart.state`（原子写），暂停/取消/失败均保留以便恢复续传，完成后 rename 并清理状态文件。
 
 ## 协议层速查
 
@@ -238,8 +238,8 @@ Windows 正式安装包建议使用 MSVC 工具链；首次打包会下载 NSIS 
 4. 打标签并推送：
 
 ```bash
-git tag -a v1.1.2 -m "夸克网盘 Lite v1.1.2"
-git push origin v1.1.2
+git tag -a v1.1.3 -m "夸克网盘 Lite v1.1.3"
+git push origin v1.1.3
 ```
 
 5. 打开 GitHub Actions 查看 Release 工作流 Windows 构建结果；

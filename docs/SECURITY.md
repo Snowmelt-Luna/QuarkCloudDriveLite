@@ -59,7 +59,7 @@
 |---|---|---|
 | 系统钥匙串 `cn.quark-clouddrive-lite` | 夸克会话 Cookie | **高**（等同账号登录态） |
 | 数据目录 `quark-clouddrive-lite.db` | 传输任务与断点进度、设置项（下载目录、并发、限速等）、同步对、分享记录、隐私空间密码哈希 | 中（含文件路径与文件名） |
-| 数据目录 `downloads\`（或你自定义的下载目录） | 下载得到的文件、并行下载临时文件 `.qdrpart` | 取决于文件内容 |
+| 下载目录（安装版默认用户「下载」文件夹，便携版为 `data\downloads\`，或你自定义的目录） | 下载得到的文件、并行下载临时文件 `.qdrpart` 与分片进度状态文件 `.qdrpart.state` | 取决于文件内容 |
 | 应用 WebView 本地存储 | 标签页组合、最近文件、快速访问固定项、主题与密度偏好 | 低 |
 | 日志 / 控制台输出 | 仅启动信息与错误消息，**不包含 Cookie** | — |
 
@@ -97,7 +97,7 @@
    - macOS：删除 `~/Library/Application Support/cn.quark-clouddrive-lite`；
    - Linux：删除 `~/.local/share/cn.quark-clouddrive-lite`。
 4. **检查系统钥匙串**：若曾在未退出登录的情况下卸载，请在 Windows「凭据管理器 → Windows 凭据」中删除 `cn.quark-clouddrive-lite`，或在 macOS「钥匙串访问」中搜索并删除对应条目。
-5. **下载的文件**不会因清理数据目录之外的操作被删除；如果你自定义了下载目录，请自行处理，并留意未完成的 `.qdrpart` 临时文件。
+5. **下载的文件**不会因清理数据目录之外的操作被删除；如果你自定义了下载目录，请自行处理，并留意未完成的 `.qdrpart` 临时文件与 `.qdrpart.state` 进度状态文件（任务完成或校验失败时会自动清理）。
 
 清理本机数据不会删除云端网盘中的任何文件；如需清理云端数据，请在文件页或回收站中操作，或使用夸克官方客户端。
 
@@ -109,7 +109,7 @@
 - Windows 绿色便携版压缩包附带 `.sha256` 校验值；下载后可自行核对：
 
 ```powershell
-Get-FileHash .\Quark-Clouddrive-Lite_1.1.2_windows-x64_portable.zip -Algorithm SHA256
+Get-FileHash .\Quark-Clouddrive-Lite_1.1.3_windows-x64_portable.zip -Algorithm SHA256
 ```
 
 - 当前安装包**未做代码签名**。请只从本项目 GitHub Releases 页面下载，不要使用来源不明的二次打包版本。

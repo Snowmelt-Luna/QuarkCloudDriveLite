@@ -65,6 +65,8 @@ pub struct AppState {
     pub engine: Arc<TransferEngine>,
     pub credentials: CredentialStore,
     pub data_dir: PathBuf,
+    /// 默认下载根目录（`download_dir` 设置为空时使用）：安装版为用户「下载」文件夹，便携版为 `<data>/downloads`
+    pub default_download_root: PathBuf,
     pub account: RwLock<Option<AccountSnapshot>>,
     /// 隐私空间是否已解锁（仅内存态；锁定即清除）
     pub privacy_unlocked: AtomicBool,
@@ -192,13 +194,30 @@ fn is_stale_portable_download_dir(path: &Path, current_data_dir: &Path) -> bool 
     name.eq_ignore_ascii_case("downloads") && parent.eq_ignore_ascii_case("data")
 }
 
+/// 计算默认下载根目录（`download_dir` 设置为空时使用）：
+/// - 便携模式：`<data 目录>/downloads`，随程序目录整体拷贝；
+/// - 安装模式：系统用户的「下载」文件夹（Windows 为 `%USERPROFILE%\Downloads`，跟随系统重定向），
+///   解析失败时回退到数据目录下的 downloads。
+fn resolve_download_root(
+    portable: bool,
+    data_dir: &Path,
+    user_download_dir: Option<PathBuf>,
+) -> PathBuf {
+    if portable {
+        return data_dir.join("downloads");
+    }
+    user_download_dir
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| data_dir.join("downloads"))
+}
+
 fn default_download_dir(state: &AppState) -> PathBuf {
     if let Ok(Some(v)) = state.store.get_setting("download_dir") {
         if !v.trim().is_empty() {
             return PathBuf::from(v);
         }
     }
-    state.data_dir.join("downloads")
+    state.default_download_root.clone()
 }
 
 // ---------- 基础信息 ----------
@@ -392,7 +411,7 @@ fn logout(state: State<'_, AppState>) -> Result<(), String> {
 
 // ---------- 本地文件与系统集成 ----------
 
-/// 解析后的默认下载目录（设置项 `download_dir` 为空时回落到应用数据目录下的 downloads）。
+/// 解析后的默认下载目录（设置项 `download_dir` 为空时：安装版为用户「下载」文件夹，便携版为 `<data>/downloads`）。
 #[tauri::command]
 fn download_dir(state: State<'_, AppState>) -> String {
     default_download_dir(&state).to_string_lossy().to_string()
@@ -1812,12 +1831,16 @@ pub fn run() {
                 }
             });
 
+            // 安装版默认下载到用户「下载」文件夹；便携版保持 <exe>/data/downloads
+            let download_root =
+                resolve_download_root(portable, &data_dir, app.path().download_dir().ok());
             app.manage(AppState {
                 store,
                 client,
                 engine,
                 credentials,
                 data_dir,
+                default_download_root: download_root,
                 account: RwLock::new(None),
                 privacy_unlocked: AtomicBool::new(false),
             });
@@ -1910,5 +1933,26 @@ mod tests {
         ));
         // 空路径 → 不处理
         assert!(!is_stale_portable_download_dir(Path::new(""), cur));
+    }
+
+    #[test]
+    fn install_mode_defaults_to_user_downloads_and_portable_stays_local() {
+        let data = Path::new(r"C:/Users/a/AppData/Roaming/cn.quark-clouddrive-lite");
+        let user_dl = Path::new(r"C:/Users/a/Downloads");
+        // 安装版 + 系统下载目录可用 → 使用用户「下载」文件夹
+        assert_eq!(
+            resolve_download_root(false, data, Some(user_dl.to_path_buf())),
+            user_dl.to_path_buf()
+        );
+        // 安装版 + 系统下载目录解析失败 → 回退到数据目录下的 downloads
+        assert_eq!(
+            resolve_download_root(false, data, None),
+            data.join("downloads")
+        );
+        // 便携模式始终跟随程序数据目录，忽略系统下载目录
+        assert_eq!(
+            resolve_download_root(true, data, Some(user_dl.to_path_buf())),
+            data.join("downloads")
+        );
     }
 }

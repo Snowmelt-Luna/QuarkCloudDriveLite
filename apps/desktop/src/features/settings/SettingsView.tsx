@@ -215,7 +215,7 @@ export default function SettingsView({
                         placeholder={
                           resolvedDownloadDir
                             ? "留空则使用默认目录：" + resolvedDownloadDir
-                            : "留空则使用应用数据目录下的 downloads"
+                            : "留空则使用默认下载目录"
                         }
                         value={downloadDir}
                         onChange={(e) => setDownloadDir(e.target.value)}

@@ -435,14 +435,31 @@ impl TransferEngine {
             return Ok(());
         }
 
-        // 大文件且本地无历史分片：走多连接 Range 并行下载（M3 增强）
+        // 大文件且本地无历史分片：走多连接 Range 并行下载（M3 增强）；
+        // 若存在上次暂停/中断留下且校验匹配的 `.qdrpart` + 状态文件，即使当前连接数为 1 也续跑并行路径
         let cfg = self.settings();
-        if offset == 0 && total >= PARALLEL_MIN_SIZE && cfg.connections > 1 {
-            self.run_download_parallel(task, &fid, total, &dest, cfg.connections, &token)
+        let (parallel_part, parallel_state) = part_paths(&dest);
+        let can_resume_parallel = offset == 0
+            && total >= PARALLEL_MIN_SIZE
+            && tokio::fs::metadata(&parallel_part)
+                .await
+                .map(|m| m.len() == total)
+                .unwrap_or(false)
+            && PartState::load(&parallel_state, total, parallel_chunk_size(total)).is_some();
+        if offset == 0 && total >= PARALLEL_MIN_SIZE && (cfg.connections > 1 || can_resume_parallel) {
+            self.run_download_parallel(task, &fid, total, &dest, cfg.connections.max(1), &token)
                 .await?;
-            self.verify_download(task, &dest).await?;
+            if let Err(err) = self.verify_download(task, &dest).await {
+                let _ = tokio::fs::remove_file(&parallel_part).await;
+                let _ = tokio::fs::remove_file(&parallel_state).await;
+                return Err(err);
+            }
             return Ok(());
         }
+
+        // 走单连接前清理残留的并行临时文件与状态，避免孤儿文件
+        let _ = tokio::fs::remove_file(&parallel_part).await;
+        let _ = tokio::fs::remove_file(&parallel_state).await;
 
         let max_attempts = self.max_retries.max(1);
         let mut entry = first_entry;
@@ -613,8 +630,9 @@ impl TransferEngine {
         }
     }
 
-    /// 多连接 Range 并行下载：文件切分为 N 段并发拉取，写入同目录 `.qdrpart` 临时文件，
-    /// 全部完成后原子改名到目标路径；任何一段失败会取消其余段并整段重试。
+    /// 多连接 Range 并行下载：按固定分片大小切分文件，worker 池并发拉取未完成分片，写入同目录
+    /// `.qdrpart` 临时文件；每个分片已落盘字节数持久化到 `.qdrpart.state`。暂停/取消/失败时保留
+    /// 临时文件与状态文件，恢复时只补下未完成区间；全部完成后原子改名到目标路径并清理临时文件。
     async fn run_download_parallel(
         &self,
         task: &TransferTask,
@@ -624,153 +642,250 @@ impl TransferEngine {
         connections: u32,
         token: &CancellationToken,
     ) -> Result<()> {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        use std::sync::Arc as StdArc;
+        use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+        use std::sync::{Arc as StdArc, Mutex as StdMutex};
 
-        let part_path = {
-            let mut p = dest.as_os_str().to_os_string();
-            p.push(".qdrpart");
-            PathBuf::from(p)
+        let (part_path, state_path) = part_paths(dest);
+        let chunk_size = parallel_chunk_size(total);
+        let part_ok = tokio::fs::metadata(&part_path)
+            .await
+            .map(|m| m.len() == total)
+            .unwrap_or(false);
+        let state = match (part_ok, PartState::load(&state_path, total, chunk_size)) {
+            (true, Some(st)) => st,
+            _ => {
+                // 无可用断点：重建分片文件与零进度状态
+                let _ = tokio::fs::remove_file(&state_path).await;
+                let mut f = tokio::fs::File::create(&part_path).await?;
+                f.set_len(total).await?;
+                f.flush().await?;
+                PartState::new(total, chunk_size)
+            }
         };
-        let _ = tokio::fs::remove_file(&part_path).await;
-        {
-            let f = tokio::fs::File::create(&part_path).await?;
-            f.set_len(total).await?;
+        let resumed = state.done_total();
+        if resumed > 0 {
+            // 对齐任务表与 UI 进度，避免显示大于实际可续传的字节数
+            let done = resumed.min(total);
+            self.store.update_task_progress(&task.id, done, total)?;
+            self.emit(TransferEvent::Progress {
+                task_id: task.id.clone(),
+                transferred: done,
+                total_size: total,
+            });
+        }
+        let state = StdArc::new(StdMutex::new(state));
+        if let Ok(guard) = state.lock() {
+            let _ = guard.save(&state_path);
         }
 
-        let n = connections.clamp(2, MAX_CONNECTIONS) as u64;
-        let seg = total.div_ceil(n);
-        let downloaded = StdArc::new(AtomicU64::new(0));
+        let n = connections.clamp(1, MAX_CONNECTIONS) as usize;
+        let chunk_count = total.div_ceil(chunk_size) as usize;
+        let next_idx = StdArc::new(AtomicUsize::new(0));
+        let last_persist = StdArc::new(AtomicU64::new(0));
+        let started_at = std::time::Instant::now();
         let max_attempts = self.max_retries.max(1).max(3);
-
         let mut handles = Vec::new();
-        for i in 0..n {
-            let start = i * seg;
-            if start >= total {
-                break;
-            }
-            let end = ((i + 1) * seg).min(total) - 1;
+
+        for _ in 0..n {
             let client = self.client.clone();
             let store = self.store.clone();
             let events = self.events.clone();
             let part_path = part_path.clone();
-            let downloaded = downloaded.clone();
+            let state_path = state_path.clone();
+            let state = state.clone();
+            let next_idx = next_idx.clone();
+            let last_persist = last_persist.clone();
             let token = token.clone();
             let task_id = task.id.clone();
             let fid = fid.to_string();
             let rate_bps = self.settings().rate_limit_bps;
 
             let handle = tokio::spawn(async move {
-                let mut last_saved = 0u64;
-                let mut last_emit = std::time::Instant::now();
                 let mut entry: Option<quark_protocol::DownloadEntry> = None;
-                for attempt in 1..=max_attempts {
+                loop {
                     if token.is_cancelled() {
                         return Err(CoreError::Cancelled);
                     }
-                    if attempt > 1 {
-                        tokio::time::sleep(Duration::from_millis(RETRY_BASE_DELAY_MS * attempt as u64))
-                            .await;
+                    let idx = next_idx.fetch_add(1, Ordering::SeqCst);
+                    if idx >= chunk_count {
+                        return Ok(());
                     }
-                    let entry_ref = match entry.clone() {
-                        Some(e) if attempt == 1 => e,
-                        _ => {
-                            let fresh = client
-                                .download_info(&fid)
-                                .await
-                                .map_err(CoreError::Protocol)?;
-                            entry = Some(fresh.clone());
-                            fresh
-                        }
+                    let (chunk_start, chunk_end) = chunk_bounds(total, chunk_size, idx);
+                    let chunk_len = chunk_end - chunk_start + 1;
+                    let mut chunk_done = {
+                        let guard = state.lock().unwrap();
+                        guard.done[idx].min(chunk_len)
                     };
-                    let resp = match client.fetch_download_range(&entry_ref, start, end).await {
-                        Ok(r) => r,
-                        Err(e) => {
-                            if attempt == max_attempts {
-                                return Err(CoreError::Protocol(e));
-                            }
-                            entry = None;
-                            continue;
-                        }
-                    };
-                    // 服务端必须真正支持 Range（206）；否则只有整文件请求（200）才能接受
-                    if resp.status().as_u16() != 206 && !(start == 0 && end + 1 == total) {
-                        if attempt == max_attempts {
-                            return Err(CoreError::InvalidArgument(
-                                "服务端未返回 206，无法多连接分片下载".to_string(),
-                            ));
-                        }
-                        continue;
-                    }
-
-                    let mut file = tokio::fs::OpenOptions::new()
-                        .write(true)
-                        .open(&part_path)
-                        .await?;
-                    file.seek(std::io::SeekFrom::Start(start)).await?;
-                    let mut stream = resp.bytes_stream();
-                    let mut pos = start;
-                    let mut interrupted = false;
-                    while pos <= end {
+                    while chunk_done < chunk_len {
                         if token.is_cancelled() {
                             return Err(CoreError::Cancelled);
                         }
-                        match stream.next().await {
-                            None => break,
-                            Some(Err(_)) => {
-                                interrupted = true;
+                        let mut last_err: Option<CoreError> = None;
+                        let mut chunk_finished = false;
+                        for attempt in 1..=max_attempts {
+                            if token.is_cancelled() {
+                                return Err(CoreError::Cancelled);
+                            }
+                            if attempt > 1 {
+                                tokio::time::sleep(Duration::from_millis(
+                                    RETRY_BASE_DELAY_MS * attempt as u64,
+                                ))
+                                .await;
+                                entry = None;
+                            }
+                            let mut pos = chunk_start + chunk_done;
+                            if pos > chunk_end {
+                                chunk_finished = true;
                                 break;
                             }
-                            Some(Ok(chunk)) => {
-                                let remain = (end - pos + 1) as usize;
-                                let data = if chunk.len() > remain {
-                                    chunk.slice(0..remain)
-                                } else {
-                                    chunk
+                            let entry_ref = match entry.clone() {
+                                Some(e) => e,
+                                None => {
+                                    let fresh = match client.download_info(&fid).await {
+                                        Ok(e) => e,
+                                        Err(e) => {
+                                            last_err = Some(CoreError::Protocol(e));
+                                            continue;
+                                        }
+                                    };
+                                    entry = Some(fresh.clone());
+                                    fresh
+                                }
+                            };
+                            let resp = match client
+                                .fetch_download_range(&entry_ref, pos, chunk_end)
+                                .await
+                            {
+                                Ok(r) => r,
+                                Err(e) => {
+                                    last_err = Some(CoreError::Protocol(e));
+                                    entry = None;
+                                    continue;
+                                }
+                            };
+                            // 服务端必须真正支持 Range（206）；否则只有整文件请求（200）才能接受
+                            if resp.status().as_u16() != 206
+                                && !(pos == 0 && chunk_end + 1 == total)
+                            {
+                                last_err = Some(CoreError::InvalidArgument(
+                                    "服务端未返回 206，无法多连接分片下载".to_string(),
+                                ));
+                                continue;
+                            }
+
+                            let mut file = tokio::fs::OpenOptions::new()
+                                .write(true)
+                                .open(&part_path)
+                                .await?;
+                            file.seek(std::io::SeekFrom::Start(pos)).await?;
+                            let mut stream = resp.bytes_stream();
+                            let mut interrupted = false;
+                            while pos <= chunk_end {
+                                let next = tokio::select! {
+                                    _ = token.cancelled() => {
+                                        // 暂停/取消：先刷盘再记录分片内进度，恢复时从这里继续
+                                        let _ = file.flush().await;
+                                        let mut guard = state.lock().unwrap();
+                                        guard.done[idx] = pos - chunk_start;
+                                        return Err(CoreError::Cancelled);
+                                    }
+                                    v = stream.next() => v,
                                 };
-                                if data.is_empty() {
-                                    break;
-                                }
-                                file.write_all(&data).await?;
-                                pos += data.len() as u64;
-                                let done = downloaded.fetch_add(data.len() as u64, Ordering::SeqCst)
-                                    + data.len() as u64;
-                                let now = std::time::Instant::now();
-                                if now.duration_since(last_emit).as_millis() >= 250 {
-                                    let _ = events.send(TransferEvent::Progress {
-                                        task_id: task_id.clone(),
-                                        transferred: done.min(total),
-                                        total_size: total,
-                                    });
-                                    last_emit = now;
-                                }
-                                if pos - last_saved >= 512 * 1024 {
-                                    let _ = store.update_task_progress(&task_id, done.min(total), total);
-                                    last_saved = pos;
-                                }
-                                if rate_bps > 0 {
-                                    let ms = (data.len() as f64 / rate_bps as f64 * 1000.0).round() as u64;
-                                    if ms > 0 {
-                                        tokio::time::sleep(Duration::from_millis(ms.min(5_000))).await;
+                                match next {
+                                    None => break,
+                                    Some(Err(_)) => {
+                                        interrupted = true;
+                                        break;
+                                    }
+                                    Some(Ok(chunk)) => {
+                                        let remain = (chunk_end - pos + 1) as usize;
+                                        let data = if chunk.len() > remain {
+                                            chunk.slice(0..remain)
+                                        } else {
+                                            chunk
+                                        };
+                                        if data.is_empty() {
+                                            break;
+                                        }
+                                        file.write_all(&data).await?;
+                                        pos += data.len() as u64;
+                                        let total_done = {
+                                            let mut guard = state.lock().unwrap();
+                                            guard.done[idx] = pos - chunk_start;
+                                            guard.done_total()
+                                        };
+                                        // 进度事件与任务表更新全局限流到约 300ms 一次
+                                        let elapsed_ms =
+                                            started_at.elapsed().as_millis() as u64;
+                                        let prev = last_persist.load(Ordering::Relaxed);
+                                        if elapsed_ms.saturating_sub(prev) >= 300
+                                            && last_persist
+                                                .compare_exchange(
+                                                    prev,
+                                                    elapsed_ms,
+                                                    Ordering::Relaxed,
+                                                    Ordering::Relaxed,
+                                                )
+                                                .is_ok()
+                                        {
+                                            let done = total_done.min(total);
+                                            let _ =
+                                                store.update_task_progress(&task_id, done, total);
+                                            let _ = events.send(TransferEvent::Progress {
+                                                task_id: task_id.clone(),
+                                                transferred: done,
+                                                total_size: total,
+                                            });
+                                        }
+                                        if rate_bps > 0 {
+                                            let ms = (data.len() as f64
+                                                / rate_bps as f64
+                                                * 1000.0)
+                                                .round() as u64;
+                                            if ms > 0 {
+                                                tokio::select! {
+                                                    _ = token.cancelled() => {
+                                                        let _ = file.flush().await;
+                                                        let mut guard = state.lock().unwrap();
+                                                        guard.done[idx] = pos - chunk_start;
+                                                        return Err(CoreError::Cancelled);
+                                                    }
+                                                    _ = tokio::time::sleep(Duration::from_millis(ms.min(5_000))) => {}
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
+                            // 分片写入后先 flush，再记录分片进度并落盘状态文件
+                            file.flush().await?;
+                            chunk_done = pos - chunk_start;
+                            {
+                                let mut guard = state.lock().unwrap();
+                                guard.done[idx] = chunk_done;
+                                let _ = guard.save(&state_path);
+                            }
+                            if token.is_cancelled() {
+                                return Err(CoreError::Cancelled);
+                            }
+                            if interrupted || pos <= chunk_end {
+                                last_err = Some(CoreError::InvalidArgument(format!(
+                                    "分片 {chunk_start}-{chunk_end} 下载不完整（到 {pos}）"
+                                )));
+                                entry = None;
+                                continue;
+                            }
+                            chunk_finished = true;
+                            break;
                         }
-                    }
-                    // 分片写入完成后先 flush，确保 rename 后的完整性校验读到真实数据
-                    file.flush().await?;
-                    if interrupted || pos <= end {
-                        if attempt == max_attempts {
-                            return Err(CoreError::InvalidArgument(format!(
-                                "分片 {start}-{end} 下载不完整（到 {pos}）"
-                            )));
+                        if chunk_finished {
+                            break;
                         }
-                        entry = None;
-                        continue;
+                        return Err(last_err.unwrap_or_else(|| {
+                            CoreError::InvalidArgument("分片重试次数耗尽".to_string())
+                        }));
                     }
-                    return Ok(());
                 }
-                Err(CoreError::InvalidArgument("分片重试次数耗尽".to_string()))
             });
             handles.push(handle);
         }
@@ -791,15 +906,20 @@ impl TransferEngine {
                 }
             }
         }
+        // 无论成功、暂停还是失败，都先把内存中的最新分片进度落盘
+        if let Ok(guard) = state.lock() {
+            let _ = guard.save(&state_path);
+        }
         if let Some(e) = first_err {
-            let _ = tokio::fs::remove_file(&part_path).await;
+            // 暂停/取消/失败保留 `.qdrpart` 与状态文件，恢复或重试时从断点继续
             return Err(e);
         }
-        // 原子改名到最终目标
+        // 原子改名到最终目标并清理状态文件
         if dest.exists() {
             let _ = tokio::fs::remove_file(dest).await;
         }
         tokio::fs::rename(&part_path, dest).await?;
+        let _ = tokio::fs::remove_file(&state_path).await;
         self.store.update_task_progress(&task.id, total, total)?;
         self.emit(TransferEvent::Progress {
             task_id: task.id.clone(),
@@ -934,6 +1054,79 @@ impl TransferEngine {
             .await?;
         Ok(())
     }
+}
+
+/// 并行下载状态：记录每个分片已落盘字节数，支持暂停/中断后从断点续传。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PartState {
+    total: u64,
+    chunk_size: u64,
+    /// 每个分片已落盘字节数（0..=分片长度）
+    done: Vec<u64>,
+}
+
+impl PartState {
+    fn new(total: u64, chunk_size: u64) -> Self {
+        let chunks = total.div_ceil(chunk_size) as usize;
+        Self {
+            total,
+            chunk_size,
+            done: vec![0; chunks],
+        }
+    }
+
+    /// 读取并校验状态文件；total/分片大小/分片数不一致或文件损坏时返回 None。
+    fn load(path: &Path, total: u64, chunk_size: u64) -> Option<Self> {
+        let raw = std::fs::read(path).ok()?;
+        let state: PartState = serde_json::from_slice(&raw).ok()?;
+        let chunks = total.div_ceil(chunk_size) as usize;
+        if state.total != total || state.chunk_size != chunk_size || state.done.len() != chunks {
+            return None;
+        }
+        Some(state)
+    }
+
+    /// 原子落盘（先写 `.tmp` 再 rename），避免中断留下半截状态文件。
+    fn save(&self, path: &Path) -> std::io::Result<()> {
+        let mut tmp = path.as_os_str().to_os_string();
+        tmp.push(".tmp");
+        let tmp = PathBuf::from(tmp);
+        let bytes = serde_json::to_vec(self)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        std::fs::write(&tmp, bytes)?;
+        std::fs::rename(&tmp, path)
+    }
+
+    fn done_total(&self) -> u64 {
+        self.done.iter().sum()
+    }
+}
+
+/// 并行下载分片大小：只依赖文件总大小，保证暂停恢复/进程重启后分片边界一致。
+fn parallel_chunk_size(total: u64) -> u64 {
+    if total <= 64 * 1024 * 1024 {
+        1024 * 1024
+    } else if total <= 512 * 1024 * 1024 {
+        4 * 1024 * 1024
+    } else {
+        8 * 1024 * 1024
+    }
+}
+
+/// 并行下载临时文件路径：`<dest>.qdrpart` 数据文件与 `<dest>.qdrpart.state` 进度状态文件。
+fn part_paths(dest: &Path) -> (PathBuf, PathBuf) {
+    let with_suffix = |suffix: &str| -> PathBuf {
+        let mut p = dest.as_os_str().to_os_string();
+        p.push(suffix);
+        PathBuf::from(p)
+    };
+    (with_suffix(".qdrpart"), with_suffix(".qdrpart.state"))
+}
+
+fn chunk_bounds(total: u64, chunk_size: u64, idx: usize) -> (u64, u64) {
+    let start = idx as u64 * chunk_size;
+    let end = (start + chunk_size).min(total) - 1;
+    (start, end)
 }
 
 /// 读取文件指定区间到内存。

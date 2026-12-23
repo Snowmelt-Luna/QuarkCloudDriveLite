@@ -272,7 +272,7 @@ export async function appInfo(): Promise<{
   }
 }
 
-/** 解析后的默认下载目录（未设置 download_dir 时为应用数据目录下的 downloads）。 */
+/** 解析后的默认下载目录（未设置 download_dir 时：安装版为用户「下载」文件夹，便携版为 data/downloads）。 */
 export async function getDownloadDir(): Promise<string> {
   try {
     return await call<string>("download_dir");

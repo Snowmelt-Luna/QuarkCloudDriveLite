@@ -243,6 +243,106 @@ async fn large_download_uses_multi_connection_ranges() {
     assert_eq!(got.len(), data.len());
     assert_eq!(sha256_hex(&got), sha256_hex(&data), "并行分片下载内容需与源一致");
     assert!(!out_dir.join("big.bin.qdrpart").exists(), "临时分片文件应已清理");
+    assert!(
+        !out_dir.join("big.bin.qdrpart.state").exists(),
+        "并行下载状态文件应已清理"
+    );
+}
+
+/// 并行下载暂停后恢复：保留已完成分片并从断点继续，而不是从头重下。
+#[tokio::test]
+async fn parallel_download_pause_and_resume_keeps_progress() {
+    let server = FakeServer::start().await.unwrap();
+    let client = Arc::new(client_for(&server, Some(TEST_COOKIE)));
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let engine = TransferEngine::new(client, store.clone());
+    engine.set_download_connections(3);
+
+    // 生成 2 MiB 内容（超过多连接阈值），通过上传写入假网盘
+    let tmp = TempDir::new("resume-parallel");
+    let src_dir = tmp.path().join("src");
+    let out_dir = tmp.path().join("out");
+    std::fs::create_dir_all(&src_dir).unwrap();
+    std::fs::create_dir_all(&out_dir).unwrap();
+    let size = 2 * 1024 * 1024usize;
+    let mut data = Vec::with_capacity(size);
+    for i in 0..size as u32 {
+        data.push(((i * 17 + 5) % 251) as u8);
+    }
+    let src = src_dir.join("resume.bin");
+    std::fs::write(&src, &data).unwrap();
+    let up = engine.enqueue_upload(&src, "0", None).await.unwrap();
+    assert_eq!(wait_terminal(&store, &up.id).await, TransferState::Done);
+    let fid = server
+        .state
+        .lock()
+        .unwrap()
+        .files
+        .values()
+        .next()
+        .unwrap()
+        .fid
+        .clone();
+
+    // 限速让下载持续足够久，以便中途暂停
+    engine.set_rate_limit_bps(128 * 1024);
+    let dl = engine
+        .enqueue_download(&fid, "resume.bin", data.len() as u64, "0", &out_dir, None, None)
+        .await
+        .unwrap();
+
+    // 等有了一定进度再暂停
+    let mut progressed = false;
+    for _ in 0..400 {
+        let t = store.get_task(&dl.id).unwrap().unwrap();
+        if t.transferred >= 64 * 1024 {
+            progressed = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(progressed, "暂停前应已产生进度");
+    engine.pause_task(&dl.id).await.unwrap();
+
+    // 等待暂停落稳，并确认状态文件保留了非零进度、临时分片文件未被删除
+    let part_path = out_dir.join("resume.bin.qdrpart");
+    let state_path = out_dir.join("resume.bin.qdrpart.state");
+    let mut saved_done = 0u64;
+    for _ in 0..500 {
+        let t = store.get_task(&dl.id).unwrap().unwrap();
+        if t.state == TransferState::Paused {
+            if let Ok(raw) = std::fs::read(&state_path) {
+                if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&raw) {
+                    let sum: u64 = v["done"]
+                        .as_array()
+                        .map(|a| a.iter().filter_map(|x| x.as_u64()).sum())
+                        .unwrap_or(0);
+                    if sum > 0 {
+                        saved_done = sum;
+                        break;
+                    }
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(saved_done > 0, "暂停后应保留分片进度状态文件");
+    assert!(part_path.exists(), "暂停后应保留 .qdrpart 临时文件");
+    assert!(
+        !out_dir.join("resume.bin").exists(),
+        "暂停时不应产出半成品目标文件"
+    );
+
+    // 解除限速后恢复：应从断点继续并完成
+    engine.set_rate_limit_bps(0);
+    engine.resume_task(&dl.id).await.unwrap();
+    assert_eq!(wait_terminal(&store, &dl.id).await, TransferState::Done);
+    let got = std::fs::read(out_dir.join("resume.bin")).unwrap();
+    assert_eq!(sha256_hex(&got), sha256_hex(&data), "恢复下载内容需与源一致");
+    assert!(
+        !part_path.exists() && !state_path.exists(),
+        "完成后应清理临时文件与状态文件"
+    );
 }
 
 /// 扩展文件管理契约：全盘搜索、移动、复制、回收站列表/恢复/彻底删除。

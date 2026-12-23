@@ -629,15 +629,34 @@ export default function FilesView({
   const buildFileCtxItems = (target: QuarkFileItem): MenuEntry[] => {
     const targets = ctxTargets();
     const previewable = SELECTABLE_KINDS.has(kindOf(target));
+    // 不可预览的文件（压缩包等）主操作就是下载：只保留一个「下载」项，并与多选联动；
+    // 可预览文件保留「预览」+「下载」两项，目录保留「打开」。
+    const primaryAction: MenuEntry = target.dir
+      ? {
+          id: "open",
+          label: "打开",
+          shortcut: "Enter",
+          icon: <IconOpen size={15} />,
+          onClick: () => openItem(target),
+        }
+      : previewable
+        ? {
+            id: "open",
+            label: "预览",
+            shortcut: "Enter",
+            icon: <IconPreview size={15} />,
+            onClick: () => openItem(target),
+          }
+        : {
+            id: "download",
+            label: "下载",
+            shortcut: "Enter",
+            icon: <IconDownload size={15} />,
+            onClick: () => void downloadItems(targets),
+          };
     return [
-      {
-        id: "open",
-        label: target.dir ? "打开" : previewable ? "预览" : "下载",
-        shortcut: "Enter",
-        icon: target.dir ? <IconOpen size={15} /> : previewable ? <IconPreview size={15} /> : <IconDownload size={15} />,
-        onClick: () => openItem(target),
-      },
-      ...(!target.dir
+      primaryAction,
+      ...(!target.dir && previewable
         ? [
             {
               id: "download",

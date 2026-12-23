@@ -4,7 +4,7 @@
 
 <div align="center">
 
-[![Version](https://img.shields.io/badge/version-v1.1.2-8B6DF2?style=flat-square)](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/releases)
+[![Version](https://img.shields.io/badge/version-v1.1.3-8B6DF2?style=flat-square)](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/releases)
 [![License](https://img.shields.io/badge/license-MIT-2F9E6E?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square)](#下载安装)
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app)
@@ -72,7 +72,7 @@
 | 📁 | **文件管理** | 详细信息 / 列表 / 平铺三种视图，文件夹置顶与中文拼音排序；新建文件夹、重命名、删除、移动、复制到任意目录；查看属性（大小、时间、MD5 等） |
 | 🔍 | **全盘搜索** | 搜索框一键在「当前目录筛选」与「全盘搜索」间切换，跨目录找文件，按类型筛选、滚动加载更多 |
 | ⬆️ | **上传** | 选择文件或整个文件夹上传（自动在网盘里建好目录结构）；相同内容秒传；分片上传可重试；同名文件不覆盖，自动生成 `名称(1)` |
-| ⬇️ | **下载** | 单文件、批量文件、整个文件夹下载；大文件默认 8 连接并行（最高 16）；断点续传、直链过期自动换链、MD5/SHA1 完整性校验；完成后可一键「打开文件」或「在文件夹中显示」 |
+| ⬇️ | **下载** | 单文件、批量文件、整个文件夹下载；大文件默认 8 连接并行（最高 16）；断点续传（暂停后恢复从断点继续）、直链过期自动换链、MD5/SHA1 完整性校验；完成后可一键「打开文件」或「在文件夹中显示」 |
 | 🚀 | **传输中心** | 任务队列（同时运行 1–8 个任务）、全局限速、实时速度与剩余时间；全部暂停 / 恢复 / 重试失败 / 清除已完成；关掉应用再打开自动续传 |
 | 🗑️ | **回收站** | 删除先进入回收站，可多选恢复原位置、彻底删除或一键清空 |
 | 🖼️ | **在线预览** | 图片、视频、音频、PDF、文本 / Markdown / 代码直接看（≤12 MB）；侧边预览窗格不打断浏览 |
@@ -174,6 +174,12 @@
 完整说明见 **[数据与安全说明](docs/SECURITY.md)**。
 
 ---
+
+## v1.1.3 更新
+
+- **暂停 / 恢复不再重下**：大文件并行下载的每个分片进度会持久化到 `.qdrpart.state`，点暂停、失败或重启后再恢复，只补下未完成区间，进度从断点继续；完成后自动清理临时文件。
+- **右键菜单去重**：压缩包等不可预览文件不再出现两个「下载」项，只保留一个并与多选联动；可预览文件仍保留「预览」+「下载」。
+- **安装版默认下载目录**：安装版留空时默认下载到系统用户「下载」文件夹（`%USERPROFILE%\Downloads`，跟随系统重定向），便携版仍保持程序旁 `data\downloads`；手动指定目录照旧生效。
 
 ## v1.1.2 更新
 
