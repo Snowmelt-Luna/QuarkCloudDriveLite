@@ -34,7 +34,7 @@ QuarkCloudDriveLite/
 ├─ docs/                          # 用户文档 + 设计/协议记录 + 截图
 ├─ .github/workflows/
 │  ├─ ci.yml                      # push main / PR：前端构建 + Rust 测试 + Tauri 检查
-│  └─ release.yml                 # 推送 v* 标签：三端矩阵构建并创建 draft Release
+│  └─ release.yml                 # 推送 v* 标签：仅构建 Windows 版并创建 draft Release
 └─ LICENSE (MIT)
 ```
 
@@ -226,7 +226,7 @@ Windows 正式安装包建议使用 MSVC 工具链；首次打包会下载 NSIS 
 | 工作流 | 触发条件 | 内容 |
 |---|---|---|
 | `.github/workflows/ci.yml` | push main、PR、手动 | 在 `ubuntu-22.04` 上安装 Tauri 依赖，`npm ci && npm run build`，`cargo test --workspace`，`cargo check` src-tauri |
-| `.github/workflows/release.yml` | 推送 `v*` 标签、手动 | 矩阵并行：Windows NSIS + MSI + 绿色便携 zip（含 `portable.flag`、`README.txt`、`.sha256`）；macOS arm64 / x64 dmg；Linux deb / AppImage。由 `tauri-apps/tauri-action` 创建 **draft Release** 并上传，Windows 绿色包用 `gh release upload` 追加到同一 Release |
+| `.github/workflows/release.yml` | 推送 `v*` 标签、手动 | 仅 Windows：NSIS + MSI + 绿色便携 zip（含 `portable.flag`、`README.txt`、`.sha256`）。由 `tauri-apps/tauri-action` 创建 **draft Release** 并上传，Windows 绿色包用 `gh release upload` 追加到同一 Release |
 
 手动触发 `release.yml` 会生成 `v<版本>-dev.<run号>` 标签，不污染正式版本。
 
@@ -242,7 +242,7 @@ git tag -a v1.1.0 -m "夸克网盘 Lite v1.1.0"
 git push origin v1.1.0
 ```
 
-5. 打开 GitHub Actions 查看 Release 工作流三端构建结果；
+5. 打开 GitHub Actions 查看 Release 工作流 Windows 构建结果；
 6. 构建完成后到 Releases 页面检查 **draft Release** 中的安装包与绿色便携 zip，确认无误后点击 **Publish release**。
 
 > 如果本机配置了不可用的 HTTP 代理，git 推送前可用 `git -c http.proxy= -c https.proxy= push origin main` 临时绕过。

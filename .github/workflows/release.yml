@@ -17,18 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # 当前发版仅提供 Windows 版（安装包 + 绿色便携版）
           - platform: windows-latest
             artifact: windows-x64
             args: "--bundles nsis,msi"
-          - platform: macos-latest
-            artifact: macos-arm64
-            args: "--target aarch64-apple-darwin --bundles dmg"
-          - platform: macos-latest
-            artifact: macos-x64
-            args: "--target x86_64-apple-darwin --bundles dmg"
-          - platform: ubuntu-22.04
-            artifact: linux-x64
-            args: "--bundles deb,appimage"
 
     steps:
       - name: Checkout
@@ -45,22 +37,6 @@ jobs:
             echo "tag=v${VER}-dev.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Install Linux system dependencies
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            patchelf
-
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
@@ -70,8 +46,6 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -93,16 +67,15 @@ jobs:
           releaseBody: |
             夸克网盘 Lite v__VERSION__ · Quark Cloud Drive Lite · 第三方夸克网盘轻量桌面客户端（非官方）
 
-            ## 下载
+            ## 下载（当前仅提供 Windows 版）
             - Windows：NSIS 安装包（.exe）或 MSI；另有绿色便携版 `QuarkCloudDriveLite_<版本>_windows-x64_portable.zip`
-            - macOS：Apple Silicon（arm64）与 Intel（x64）各自的 .dmg
-            - Linux：.AppImage 与 .deb
+            - macOS / Linux：暂未提供自动构建产物，可按 [开发文档](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/blob/main/docs/DEVELOPMENT.md) 自行构建
 
             ## 绿色便携版用法
             解压后双击 `QuarkCloudDriveLite.exe`，数据保存在同目录 `data\` 文件夹，可整体拷贝到 U 盘；需要系统自带 WebView2 运行时。
 
             ## 首次打开提示
-            当前安装包未做代码签名：Windows SmartScreen 选择“更多信息 → 仍要运行”；macOS 右键应用选择“打开”。
+            当前安装包未做代码签名：Windows SmartScreen 选择“更多信息 → 仍要运行”。
 
             > 本项目为第三方个人账号文件管理客户端，与夸克官方无任何关联；请只操作自己的账号，不绕过会员、限速、付费能力与人机校验。
           releaseDraft: true

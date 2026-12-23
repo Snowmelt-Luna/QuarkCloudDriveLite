@@ -10,7 +10,7 @@
 |---|---|
 | 产品形态 | 桌面 GUI（不交付独立 CLI；`quark-cli` 仅作内部协议探针/验收工具，不打包给用户） |
 | GUI 技术栈 | Tauri 2 + React 19 + TypeScript + Vite + 纯 CSS 设计令牌（Windows 11 Fluent 风格 · 月光紫强调色） |
-| 目标平台 | Windows + macOS + Linux 三端 |
+| 目标平台 | 当前发布仅 Windows x64；代码保持跨平台，macOS / Linux 可自行构建 |
 | 界面风格 | Windows 11 资源管理器范式（自绘标题栏 + 多标签页 + 单层命令栏 + 地址栏 + 导航窗格 + 状态栏）；深 / 浅 / 跟随系统主题；紧凑 / 标准密度 |
 | 首版范围 | 存储 + 传输 + 回收站 + 分享转存/创建 + 双向同步 + 隐私空间 + 在线预览（常规媒体 + PDF） |
 | 登录方式 | 扫码登录 + Cookie 导入（备用，已验证）；账号密码无原生接口，不做；实测网页版 Cookie（含 `__pus` + `__puus`）可直接上传下载 |
@@ -157,3 +157,6 @@ QuarkCloudDriveLite/
 - **Tauri 命令层**：全局 `api_err` 识别 `AUTH_EXPIRED` 并 `emit("auth-expired")`；`auth_status` / `refresh_account` 成功后写回轮换 Cookie；下载相关命令透传校验值，隐私任务合并保留校验字段。
 - **前端**：监听 `auth-expired` 弹出「登录已过期」对话框；三层设计令牌与对比度达标（正文/辅助文字 ≥ 4.5:1），字重仅 400/500，移除装饰性渐变；下载接口透传校验值。
 - **验证**：`cargo test --workspace` 26 个通过（新增 `classifies_expired_session` 与 `download_checksum_verification`）；`src-tauri cargo check` 与 `npm run build` 通过。
+
+### v1.1.0 发版范围调整（2026-12-23）
+- 用户确认仅制作 Windows 版：`release.yml` 矩阵收缩为 `windows-latest`（NSIS + MSI + 绿色便携 zip + sha256），移除 macOS / Linux 构建任务与对应 Release 说明；`ci.yml` 仍保留 Linux 上跑 `cargo test` 作为质量门禁。

@@ -24,15 +24,9 @@
 
 这是因为安装包还没有购买代码签名证书，属于正常提示。点击提示框里的「**更多信息**」，再点「**仍要运行**」即可继续安装或启动。请确认你是从本项目 [Releases 页面](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/releases) 下载的文件。
 
-### macOS 提示应用已损坏或无法验证开发者？
+### macOS / Linux 有安装包吗？
 
-当前 dmg 未做 Apple 公证。在 Finder 或「应用程序」里**右键点击应用 → 打开**，在弹窗里再次点「打开」即可。如果提示「已损坏，请移到废纸篓」，打开终端执行：
-
-```bash
-xattr -dr com.apple.quarantine "/Applications/夸克网盘 Lite.app"
-```
-
-然后再从应用程序文件夹打开。
+当前 Releases **仅提供 Windows 版**（NSIS 安装包、MSI 与绿色便携版）。macOS 与 Linux 暂不提供自动构建产物；如需使用，可按 [开发文档](DEVELOPMENT.md) 从源码自行构建。
 
 ### 启动时报缺少 WebView2 或界面打不开？
 

@@ -6,7 +6,7 @@
 
 [![Version](https://img.shields.io/badge/version-v1.1.0-8B6DF2?style=flat-square)](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/releases)
 [![License](https://img.shields.io/badge/license-MIT-2F9E6E?style=flat-square)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4C566A?style=flat-square)](#下载安装)
+[![Platform](https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square)](#下载安装)
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app)
 [![Rust](https://img.shields.io/badge/core-Rust-DEA584?style=flat-square&logo=rust&logoColor=white)](crates/)
 
@@ -32,12 +32,10 @@
 |---|---|---|
 | Windows 10 / 11 x64 | **安装版**：`QuarkCloudDriveLite_*_x64-setup.exe` 或 `.msi` | 一路下一步安装；依赖系统自带的 WebView2 运行时 |
 | Windows 10 / 11 x64 | **绿色便携版**：`QuarkCloudDriveLite_*_windows-x64_portable.zip` | 解压即用；数据保存在程序旁的 `data\` 文件夹，可整体拷进 U 盘 |
-| macOS（Apple 芯片） | `*.dmg`（aarch64） | M1 / M2 / M3 / M4 选择这一版本；首次打开请右键 →「打开」 |
-| macOS（Intel 芯片） | `*.dmg`（x64） | 2020 年及更早的 Intel Mac 选择这一版本 |
-| Linux x64 | `.AppImage` 或 `.deb` | AppImage 下载后添加可执行权限即可运行 |
-
 > [!NOTE]
-> 安装包目前**未做代码签名**：Windows 若出现 SmartScreen 提示，点「更多信息 → 仍要运行」；macOS 首次打开请右键选择「打开」。绿色便携版压缩包旁附有 `.sha256` 可用于校验。
+> 当前自动构建**仅提供 Windows 版**。macOS 与 Linux 暂不提供官方安装包，可按 [开发文档](docs/DEVELOPMENT.md) 自行构建。
+>
+> 安装包目前**未做代码签名**：Windows 若出现 SmartScreen 提示，点「更多信息 → 仍要运行」。绿色便携版压缩包旁附有 `.sha256` 可用于校验。
 
 更详细的安装步骤（含 WebView2 缺失、便携版迁移等）见 **[安装与使用指南](docs/USER_GUIDE.md#安装与启动)**。
 
@@ -147,7 +145,7 @@
 <details>
 <summary><b>支持哪些系统？</b></summary>
 
-Windows 10 / 11（x64）、macOS（Apple Silicon 与 Intel）、常见 x64 Linux 桌面发行版。每个版本都由 GitHub Actions 自动构建。
+当前自动构建与发布仅面向 **Windows 10 / 11（x64）**，由 GitHub Actions 自动构建安装包与绿色便携版。代码本身保持跨平台，macOS / Linux 可按 [开发文档](docs/DEVELOPMENT.md) 自行构建。
 </details>
 
 <details>
@@ -190,6 +188,7 @@ Windows 10 / 11（x64）、macOS（Apple Silicon 与 Intel）、常见 x64 Linux
 - 分享相关接口来自社区实测归纳，尚未用真实账号二次校准；如果解析或创建失败，欢迎带着错误提示到 [Issues](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/issues) 反馈（**请不要附带 Cookie 或含敏感信息的截图**）。
 - 隐私空间是「独立密码 + 独立网盘目录」实现，并非夸克官方隐私空间专用接口。
 - 安装包未签名（见上文提示）；自动更新暂未接入，请关注 Releases 页面。
+- 当前仅提供 Windows 自动构建产物；macOS / Linux 可按开发文档自行构建。
 - Windows 上使用自绘标题栏，因此不显示系统 Snap Layouts 悬停面板（拖拽吸附与双击最大化仍正常）。
 
 ---

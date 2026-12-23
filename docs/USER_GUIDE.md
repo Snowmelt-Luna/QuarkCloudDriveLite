@@ -42,19 +42,9 @@
 > [!TIP]
 > 便携版的登录凭据仍然保存在当前电脑的系统钥匙串里，而不是 `data\` 目录里。因此把文件夹拷到另一台电脑后，需要重新扫码登录一次；换回原电脑则无需重新登录。
 
-### macOS
+### macOS / Linux
 
-1. Apple 芯片（M1 / M2 / M3 / M4）选择 `aarch64` 的 `.dmg`；Intel 芯片选择 `x64` 的 `.dmg`。
-2. 打开 dmg，把「夸克网盘 Lite」拖进「应用程序」。
-3. 首次打开若提示无法验证开发者，请在 Finder 里**右键应用 → 打开**，再在弹窗中确认「打开」。
-4. 之后即可从启动台正常打开。
-
-### Linux
-
-- 提供 `.AppImage` 与 `.deb` 两种格式。
-- AppImage：下载后执行 `chmod +x QuarkCloudDriveLite_*.AppImage`，再双击运行或在终端执行。
-- deb：`sudo dpkg -i quark-cloud-drive-lite_*.deb`。
-- 系统需要 WebKitGTK 4.1 等常见桌面依赖（主流发行版一般已自带）。
+当前 Releases **仅提供 Windows 版**安装包与绿色便携版。macOS 与 Linux 暂不提供官方构建产物；如需在这两个平台使用，可参考 [开发文档](DEVELOPMENT.md) 从源码自行构建（macOS 需 Xcode Command Line Tools，Linux 需 WebKitGTK 4.1 等系统依赖）。
 
 ---
 
