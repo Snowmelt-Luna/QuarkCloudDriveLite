@@ -35,6 +35,9 @@ pub enum ProtocolError {
     #[error("二维码状态异常: {0}")]
     Qr(String),
 
+    #[error("代理配置错误: {0}")]
+    Proxy(String),
+
     #[error("IO 错误: {0}")]
     Io(#[from] std::io::Error),
 }

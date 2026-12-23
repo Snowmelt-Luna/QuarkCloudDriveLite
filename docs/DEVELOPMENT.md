@@ -20,7 +20,7 @@
 
 ```
 Quark-Clouddrive-Lite/
-├─ Cargo.toml                     # Rust workspace（版本 1.1.3）
+├─ Cargo.toml                     # Rust workspace（版本 1.2.0）
 ├─ crates/
 │  ├─ quark-protocol/             # 夸克 HTTP 协议：端点集中定义、Cookie 轮换、模型、扫码登录、文件/上传/下载/分享
 │  ├─ quark-core/                 # 传输引擎（队列/并发/限速/多连接/断点/重试/事件）、文件哈希、同步冲突规划
@@ -29,13 +29,13 @@ Quark-Clouddrive-Lite/
 │  └─ quark-cli/                  # 内部协议探针 `quark-probe`（不随桌面端分发）
 ├─ apps/desktop/
 │  ├─ src/                        # 前端：theme / ui / shell / features / lib
-│  ├─ src-tauri/                  # Tauri 2 命令层（57 个命令，仅 IPC 转发与状态管理）
+│  ├─ src-tauri/                  # Tauri 2 命令层（68 个命令，仅 IPC 转发与状态管理）
 │  └─ scripts/gen-icons.mjs
 ├─ docs/                          # 用户文档 + 设计/协议记录 + 截图
 ├─ .github/workflows/
 │  ├─ ci.yml                      # push main / PR：前端构建 + Rust 测试 + Tauri 检查
 │  └─ release.yml                 # 推送 v* 标签：仅构建 Windows 版并创建 draft Release
-└─ LICENSE (MIT)
+└─ LICENSE (GPL-3.0-only)
 ```
 
 ## 架构总览
@@ -49,8 +49,8 @@ flowchart LR
     Shell --> Feat --> Lib
   end
 
-  subgraph Tauri["src-tauri（Tauri 2 命令层 · 57 命令）"]
-    Cmd["auth / files / transfer / recycle / share / sync / privacy / settings / system"]
+  subgraph Tauri["src-tauri（Tauri 2 命令层 · 68 命令）"]
+    Cmd["auth / files / transfer / recycle / share / sync / privacy / settings / system / tray / proxy / update"]
   end
 
   subgraph Core["crates"]
@@ -108,14 +108,15 @@ npm run build          # tsc --noEmit && vite build
 cargo test --workspace
 ```
 
-当前共 **29 个测试**，全部走 `quark-testkit` 本地假服务：
+当前共 **33 个测试**（另有 src-tauri 命令层 4 个单元测试），核心库测试全部走 `quark-testkit` 本地假服务：
 
 | crate | 测试数 | 覆盖内容 |
 |---|---|---|
 | `quark-core` | 5 | 哈希、断点计算、同步冲突规划、文件名清洗等 |
-| `quark-protocol` | 9 | Cookie 解析与 `__puus` 轮换、API 信封、模型归一化、下载客户端 UA 与 23018 转译等 |
+| `quark-protocol` | 13 | Cookie 解析与 `__puus` 轮换、API 信封、模型归一化、下载客户端 UA 与 23018 转译、代理配置校验与客户端构建（HTTP / SOCKS5 / 认证 / 密码脱敏）、版本比较等 |
 | `quark-store` | 6 | SQLite 任务 / 设置 / 同步对 / 分享 CRUD |
 | `quark-testkit`（e2e） | 9 | 扫码登录换 Cookie、鉴权失败、目录 CRUD、分片上传、秒传、下载与断点续传、多连接并行下载与暂停续传、全盘搜索 / 移动 / 复制 / 回收站恢复与彻底删除 |
+| `src-tauri`（lib 单元测试） | 4 | 便携版旧下载目录重置、安装版默认下载目录、全局快捷键规范化、窗口越界修正 |
 
 手工启动假服务与探针：
 
@@ -232,18 +233,19 @@ Windows 正式安装包建议使用 MSVC 工具链；首次打包会下载 NSIS 
 
 ### 发版步骤
 
-1. 更新版本号：根 `Cargo.toml`（`[workspace.package] version`）、`apps/desktop/src-tauri/Cargo.toml`、`apps/desktop/package.json`、`apps/desktop/src-tauri/tauri.conf.json`；
-2. 更新文档（README 版本徽章、变更说明）；
-3. 提交并推送 main，确认 CI 通过；
-4. 打标签并推送：
+1. 更新版本号：根 `Cargo.toml`（`[workspace.package] version`）、`apps/desktop/src-tauri/Cargo.toml`、`apps/desktop/package.json`、`apps/desktop/src-tauri/tauri.conf.json`（`package-lock.json` 只改顶层与 `packages[""]` 两处 `version`，**不要全量替换**，避免误改第三方依赖版本）；
+2. 在 `README.md` 顶部新增 `## vX.Y.Z 更新` 段落，逐条写清本次修复与更新内容（**必填**：`release.yml` 会抽取该段落生成 Release 说明，缺失或为空会直接让发版失败）；
+3. 更新文档（README 版本徽章、USER_GUIDE / FAQ / SECURITY / PLAN / DEVELOPMENT 等）；
+4. 提交并推送 main，确认 CI 通过；
+5. 打标签并推送：
 
 ```bash
-git tag -a v1.1.3 -m "夸克网盘 Lite v1.1.3"
-git push origin v1.1.3
+git tag -a v1.2.0 -m "夸克网盘 Lite v1.2.0"
+git push origin v1.2.0
 ```
 
-5. 打开 GitHub Actions 查看 Release 工作流 Windows 构建结果；
-6. 构建完成后到 Releases 页面检查 **draft Release** 中的安装包与绿色便携 zip，确认无误后点击 **Publish release**。
+6. 打开 GitHub Actions 查看 Release 工作流 Windows 构建结果（`Generate release notes from README` → 构建并上传 → `Apply release notes to draft release`）；
+7. 构建完成后到 Releases 页面检查 **draft Release** 的说明是否包含本次修复与更新、安装包与绿色便携 zip 是否齐全，确认无误后点击 **Publish release**。
 
 > 如果本机配置了不可用的 HTTP 代理，git 推送前可用 `git -c http.proxy= -c https.proxy= push origin main` 临时绕过。
 
@@ -252,7 +254,8 @@ git push origin v1.1.3
 - **分享接口**：`/share/*` 未真账号校准，首次使用后可根据服务端返回修正 `endpoints.rs` 与 `client.rs`。
 - **隐私空间**：当前为本地密码 + 独立网盘目录方案，云端未额外加密。
 - **同步**：仅比较目录第一层文件，不递归子目录，不做删除同步。
-- **自动更新**：未接入；后续可结合 Tauri updater 与签名密钥发布 `latest.json`。
+- **代理**：「跟随系统」读取 Windows / macOS 系统代理设置与环境变量（reqwest `system-proxy`），不支持 PAC 自动配置脚本；SOCKS5 使用 `socks5h`。
+- **通知**：Windows 系统通知依赖系统通知权限；便携版未注册安装信息时通知可能显示 PowerShell/宿主名称；开发模式下通知由系统 Toast 呈现。
 - **签名**：Windows 代码签名与 macOS 公证尚未配置；Snap Layouts 因自绘标题栏不可用。
 - **大文件压测**：并行下载与文件夹批量传输已通过假服务契约测试和真账号小文件回归，尚未对超大文件做长时间压测。
 
@@ -266,4 +269,4 @@ git push origin v1.1.3
 
 ## 许可证
 
-[MIT License](../LICENSE)。
+[GNU General Public License v3.0（GPL-3.0-only）](../LICENSE)。

@@ -451,3 +451,97 @@ export async function privacyDownload(args: {
 }): Promise<TransferTask> {
   return call<TransferTask>("privacy_download", args);
 }
+
+// ---------- 后台运行、系统集成与网络代理 ----------
+
+export type ProxyMode = "system" | "direct" | "http" | "socks5";
+
+export interface SystemSettings {
+  close_to_tray: boolean;
+  autostart: boolean;
+  silent_start: boolean;
+  notify_enabled: boolean;
+  hotkey: string;
+  hotkey_active: boolean;
+  default_hotkey: string;
+  portable: boolean;
+}
+
+export interface ProxySettingsView {
+  mode: ProxyMode;
+  host: string;
+  port: number;
+  username: string;
+  has_password: boolean;
+}
+
+export interface ProxySettingsInput {
+  mode: ProxyMode;
+  host?: string;
+  port?: number;
+  username?: string;
+  password?: string;
+  clear_password?: boolean;
+}
+
+export interface ProxyProbeResult {
+  ok: boolean;
+  status?: number | null;
+  elapsed_ms: number;
+  message: string;
+}
+
+export interface UpdateInfo {
+  current: string;
+  latest: string;
+  has_update: boolean;
+  url: string;
+  published_at: string;
+  name: string;
+  notes: string;
+}
+
+export async function getSystemSettings(): Promise<SystemSettings> {
+  return call<SystemSettings>("get_system_settings");
+}
+
+export async function setCloseToTray(enabled: boolean): Promise<void> {
+  await call("set_close_to_tray", { enabled });
+}
+
+export async function setAutostart(enabled: boolean): Promise<void> {
+  await call("set_autostart", { enabled });
+}
+
+export async function setSilentStart(enabled: boolean): Promise<void> {
+  await call("set_silent_start", { enabled });
+}
+
+export async function setNotifyEnabled(enabled: boolean): Promise<void> {
+  await call("set_notify_enabled", { enabled });
+}
+
+/** 注册并持久化全局快捷键，返回后端规范化后的组合键字符串（如 Ctrl+Alt+Q）。 */
+export async function setHotkey(accelerator: string): Promise<string> {
+  return call<string>("set_hotkey", { accelerator });
+}
+
+export async function resetHotkey(): Promise<void> {
+  await call("reset_hotkey");
+}
+
+export async function getProxySettings(): Promise<ProxySettingsView> {
+  return call<ProxySettingsView>("get_proxy_settings");
+}
+
+export async function saveProxySettings(input: ProxySettingsInput): Promise<ProxySettingsView> {
+  return call<ProxySettingsView>("save_proxy_settings", { input });
+}
+
+export async function testProxySettings(input: ProxySettingsInput): Promise<ProxyProbeResult> {
+  return call<ProxyProbeResult>("test_proxy_settings", { input });
+}
+
+export async function checkUpdate(): Promise<UpdateInfo> {
+  return call<UpdateInfo>("check_update");
+}

@@ -392,6 +392,23 @@ impl TransferEngine {
         Ok(n)
     }
 
+    /// 退出前优雅暂停：暂停全部运行/排队任务，并等待工作线程退出（落盘断点状态）最多 `timeout`。
+    /// 返回被暂停的任务数。
+    pub async fn pause_all_and_wait(&self, timeout: Duration) -> usize {
+        let n = self.pause_all().await.unwrap_or(0);
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            if self.controls.lock().await.is_empty() {
+                break;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        n
+    }
+
     // ---------- 执行 ----------
 
     async fn run_task(&self, task: &TransferTask, token: CancellationToken) -> Result<()> {

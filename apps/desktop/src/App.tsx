@@ -496,6 +496,29 @@ export default function App() {
     };
   }, []);
 
+  // 托盘菜单「设置」：显示主窗口后打开设置页
+  useEffect(() => {
+    if (!isTauri) return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    (async () => {
+      try {
+        const { listen } = await import("@tauri-apps/api/event");
+        const ul = await listen<void>("navigate-settings", () => {
+          if (!disposed) openFeature("settings");
+        });
+        if (disposed) ul();
+        else unlisten = ul;
+      } catch {
+        /* 事件监听失败时忽略 */
+      }
+    })();
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [openFeature]);
+
   const patchTask = (id: string, state: TransferState) => {
     setTasks((prev) =>
       prev.map((t) =>

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::RwLock;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use bytes::Bytes;
@@ -50,6 +50,8 @@ pub struct ClientConfig {
     pub cas_base: String,
     pub biz_base: String,
     pub user_agent: String,
+    /// 网络代理配置（默认跟随系统代理）
+    pub proxy: crate::proxy::ProxySettings,
 }
 
 impl Default for ClientConfig {
@@ -59,6 +61,7 @@ impl Default for ClientConfig {
             cas_base: CAS_BASE.to_string(),
             biz_base: BIZ_BASE.to_string(),
             user_agent: DEFAULT_USER_AGENT.to_string(),
+            proxy: crate::proxy::ProxySettings::default(),
         }
     }
 }
@@ -72,13 +75,16 @@ impl ClientConfig {
             cas_base: base.clone(),
             biz_base: base,
             user_agent: DEFAULT_USER_AGENT.to_string(),
+            // 本地假服务直连，避免受系统代理或环境变量影响测试稳定性
+            proxy: crate::proxy::ProxySettings::new(crate::proxy::ProxyMode::Direct),
         }
     }
 }
 
 /// 夸克网盘客户端：持有 HTTP 连接池与可轮换的 Cookie 会话。
+/// HTTP 客户端可在运行时按代理设置重建（`apply_proxy`）。
 pub struct QuarkClient {
-    http: reqwest::Client,
+    http: RwLock<reqwest::Client>,
     cfg: ClientConfig,
     jar: RwLock<BTreeMap<String, String>>,
 }
@@ -95,25 +101,25 @@ impl std::fmt::Debug for QuarkClient {
 impl QuarkClient {
     /// 用可选的 Cookie 字符串（`a=1; b=2`）构造客户端。
     pub fn new(cfg: ClientConfig, cookie: Option<&str>) -> Result<Self> {
-        let http = reqwest::Client::builder()
-            .user_agent(&cfg.user_agent)
-            .default_headers({
-                let mut h = reqwest::header::HeaderMap::new();
-                // 真账号实测：带浏览器 UA + pan.quark.cn Referer 最贴近网页端请求
-                h.insert(
-                    reqwest::header::REFERER,
-                    reqwest::header::HeaderValue::from_static("https://pan.quark.cn/"),
-                );
-                h
-            })
-            .connect_timeout(Duration::from_secs(15))
-            .build()?;
+        let http = crate::proxy::build_http_client(&cfg.proxy, &cfg.user_agent)?;
         let jar = cookie.map(parse_cookie_header).unwrap_or_default();
         Ok(Self {
-            http,
+            http: RwLock::new(http),
             cfg,
             jar: RwLock::new(jar),
         })
+    }
+
+    /// 运行时切换网络代理：校验并重建内部 HTTP 客户端，后续请求立即生效。
+    pub fn apply_proxy(
+        &self,
+        proxy: crate::proxy::ProxySettings,
+    ) -> std::result::Result<(), String> {
+        proxy.validate()?;
+        let fresh = crate::proxy::build_http_client(&proxy, &self.cfg.user_agent)
+            .map_err(|e| format!("应用代理失败：{e}"))?;
+        *self.http.write().unwrap() = fresh;
+        Ok(())
     }
 
     /// 用默认线上配置构造客户端。
@@ -125,8 +131,9 @@ impl QuarkClient {
         &self.cfg
     }
 
-    pub fn http(&self) -> &reqwest::Client {
-        &self.http
+    /// 当前生效的 HTTP 客户端快照（内部为克隆共享连接池，代价很低）。
+    pub fn http(&self) -> reqwest::Client {
+        self.http.read().unwrap().clone()
     }
 
     // ---------- Cookie 会话 ----------
@@ -285,14 +292,14 @@ impl QuarkClient {
     /// 会员类型与容量信息。
     pub async fn member(&self) -> Result<MemberInfo> {
         let url = self.api_url(PATH_MEMBER, &[])?;
-        let rb = self.with_cookie(self.http.get(url));
+        let rb = self.with_cookie(self.http().get(url));
         self.send_json(rb).await
     }
 
     /// 基于当前 Cookie 获取账号信息。
     pub async fn account_info(&self) -> Result<AccountInfo> {
         let url = self.raw_url(&self.cfg.biz_base, PATH_ACCOUNT_INFO, &[])?;
-        let rb = self.with_cookie(self.http.get(url));
+        let rb = self.with_cookie(self.http().get(url));
         let resp = rb.send().await?;
         let status = resp.status();
         let headers = resp.headers().clone();
@@ -323,7 +330,7 @@ impl QuarkClient {
                 ("request_id", &request_id),
             ],
         )?;
-        let resp = self.http.get(url).send().await?;
+        let resp = self.http().get(url).send().await?;
         let bytes = resp.bytes().await?;
         let v: Value = serde_json::from_slice(&bytes)?;
         let status = v.get("status").and_then(Value::as_i64).unwrap_or(-1);
@@ -357,7 +364,7 @@ impl QuarkClient {
                 ("request_id", &request_id),
             ],
         )?;
-        let resp = self.http.get(url).send().await?;
+        let resp = self.http().get(url).send().await?;
         let bytes = resp.bytes().await?;
         let v: Value = serde_json::from_slice(&bytes)?;
         let status = v.get("status").and_then(Value::as_i64).unwrap_or(-1);
@@ -393,7 +400,7 @@ impl QuarkClient {
             PATH_ACCOUNT_INFO,
             &[("st", service_ticket), ("lw", "scan")],
         )?;
-        let resp = self.http.get(url).send().await?;
+        let resp = self.http().get(url).send().await?;
         let status = resp.status();
         let headers = resp.headers().clone();
         self.absorb_set_cookies(&headers);
@@ -436,7 +443,7 @@ impl QuarkClient {
                 ("_sort", "file_type:asc,updated_at:desc"),
             ],
         )?;
-        let rb = self.with_cookie(self.http.get(url));
+        let rb = self.with_cookie(self.http().get(url));
         let env = self.send_envelope::<ListData>(rb).await?;
         // 真实接口的 total 在顶层 metadata._total；假服务同时兼容 data.total
         let meta_total = env
@@ -468,7 +475,7 @@ impl QuarkClient {
                 ("_fetch_total", "1"),
             ],
         )?;
-        let rb = self.with_cookie(self.http.get(url));
+        let rb = self.with_cookie(self.http().get(url));
         let env = self.send_envelope::<ListData>(rb).await?;
         let meta_total = env
             .metadata
@@ -495,7 +502,7 @@ impl QuarkClient {
             "filelist": fids,
             "to_pdir_fid": to_pdir_fid,
         });
-        let rb = self.with_cookie(self.http.post(url).json(&body));
+        let rb = self.with_cookie(self.http().post(url).json(&body));
         self.send_json(rb).await
     }
 
@@ -506,7 +513,7 @@ impl QuarkClient {
             "filelist": fids,
             "to_pdir_fid": to_pdir_fid,
         });
-        let rb = self.with_cookie(self.http.post(url).json(&body));
+        let rb = self.with_cookie(self.http().post(url).json(&body));
         self.send_json(rb).await
     }
 
@@ -525,7 +532,7 @@ impl QuarkClient {
                 ("_sort", "updated_at:desc"),
             ],
         )?;
-        let rb = self.with_cookie(self.http.get(url));
+        let rb = self.with_cookie(self.http().get(url));
         let env = self.send_envelope::<ListData>(rb).await?;
         let meta_total = env
             .metadata
@@ -552,7 +559,7 @@ impl QuarkClient {
             "select_mode": 2,
             "record_list": record_ids,
         });
-        let rb = self.with_cookie(self.http.post(url).json(&body));
+        let rb = self.with_cookie(self.http().post(url).json(&body));
         self.send_no_data(rb).await
     }
 
@@ -575,7 +582,7 @@ impl QuarkClient {
             "dir_path": "",
             "dir_init_lock": false,
         });
-        let rb = self.with_cookie(self.http.post(url).json(&body));
+        let rb = self.with_cookie(self.http().post(url).json(&body));
         let data: CreateFolderData = self.send_json(rb).await?;
         Ok(data.fid)
     }
@@ -584,7 +591,7 @@ impl QuarkClient {
     pub async fn rename(&self, fid: &str, new_name: &str) -> Result<()> {
         let url = self.api_url(PATH_FILE_RENAME, &[("uc_param_str", "")])?;
         let body = json!({ "fid": fid, "file_name": new_name });
-        let rb = self.with_cookie(self.http.post(url).json(&body));
+        let rb = self.with_cookie(self.http().post(url).json(&body));
         self.send_no_data(rb).await
     }
 
@@ -596,7 +603,7 @@ impl QuarkClient {
             "exclude_fids": [],
             "filelist": fids,
         });
-        let rb = self.with_cookie(self.http.post(url).json(&body));
+        let rb = self.with_cookie(self.http().post(url).json(&body));
         self.send_json(rb).await
     }
 
@@ -615,7 +622,7 @@ impl QuarkClient {
             "ab_tag": "_",
             "support_error_code": ["41060"],
         });
-        let rb = self.with_download_ua(self.with_cookie(self.http.post(url).json(&body)));
+        let rb = self.with_download_ua(self.with_cookie(self.http().post(url).json(&body)));
         let list: Vec<DownloadEntry> = self.send_json(rb).await?;
         list.into_iter()
             .next()
@@ -628,7 +635,7 @@ impl QuarkClient {
         entry: &DownloadEntry,
         range_start: Option<u64>,
     ) -> Result<Response> {
-        let mut rb = self.http.get(&entry.download_url);
+        let mut rb = self.http().get(&entry.download_url);
         if let Some(start) = range_start {
             rb = rb.header(RANGE, format!("bytes={start}-"));
         }
@@ -654,9 +661,7 @@ impl QuarkClient {
         start: u64,
         end: u64,
     ) -> Result<Response> {
-        let mut rb = self
-            .http
-            .get(&entry.download_url)
+        let mut rb = self.http().get(&entry.download_url)
             .header(RANGE, format!("bytes={start}-{end}"));
         rb = self.with_download_ua(self.attach_cookie(rb, &entry.download_url));
         let resp = rb.send().await?;
@@ -678,7 +683,7 @@ impl QuarkClient {
     pub async fn share_parse(&self, pwd_id: &str, passcode: Option<&str>) -> Result<ShareParsed> {
         let pass = passcode.unwrap_or("");
         let url = self.api_url(PATH_SHARE_INFO, &[("pwd_id", pwd_id), ("passcode", pass)])?;
-        let rb = self.with_cookie(self.http.get(url));
+        let rb = self.with_cookie(self.http().get(url));
         let env = self.send_envelope::<Value>(rb).await?;
         if env.status != 200 || env.code != 0 {
             return Err(ProtocolError::Api {
@@ -744,7 +749,7 @@ impl QuarkClient {
                 ("_sort", "file_type:asc,updated_at:desc"),
             ],
         )?;
-        let rb = self.with_cookie(self.http.get(url));
+        let rb = self.with_cookie(self.http().get(url));
         let env = self.send_envelope::<Value>(rb).await?;
         if env.status != 200 || env.code != 0 {
             return Err(ProtocolError::Api {
@@ -784,7 +789,7 @@ impl QuarkClient {
             "fid_list": fids,
             "to_pdir_fid": to_pdir_fid,
         });
-        let rb = self.with_cookie(self.http.post(url).json(&body));
+        let rb = self.with_cookie(self.http().post(url).json(&body));
         self.send_no_data(rb).await
     }
 
@@ -812,7 +817,7 @@ impl QuarkClient {
             "passcode": passcode,
             "support_error_code": ["41060"],
         });
-        let rb = self.with_cookie(self.http.post(url).json(&body));
+        let rb = self.with_cookie(self.http().post(url).json(&body));
         let env = self.send_envelope::<Value>(rb).await?;
         if env.status != 200 || env.code != 0 {
             return Err(ProtocolError::Api {
@@ -849,7 +854,7 @@ impl QuarkClient {
     pub async fn share_delete(&self, share_id: &str) -> Result<()> {
         let url = self.api_url(PATH_SHARE_DELETE, &[])?;
         let body = json!({ "share_ids": [share_id] });
-        let rb = self.with_cookie(self.http.post(url).json(&body));
+        let rb = self.with_cookie(self.http().post(url).json(&body));
         self.send_no_data(rb).await
     }
 
@@ -878,7 +883,7 @@ impl QuarkClient {
             "dir_name": "",
             "parallel_upload": false,
         });
-        let rb = self.with_cookie(self.http.post(url).json(&body));
+        let rb = self.with_cookie(self.http().post(url).json(&body));
         let env = self.send_envelope::<UploadPrepareData>(rb).await?;
         // 分片大小在顶层 metadata.part_size
         let part_size = env
@@ -919,7 +924,7 @@ impl QuarkClient {
     pub async fn upload_hash(&self, md5: &str, sha1: &str, task_id: &str) -> Result<bool> {
         let url = self.api_url(PATH_UPLOAD_HASH, &[])?;
         let body = json!({ "md5": md5, "sha1": sha1, "task_id": task_id });
-        let rb = self.with_cookie(self.http.post(url).json(&body));
+        let rb = self.with_cookie(self.http().post(url).json(&body));
         let data: UploadHashData = self.send_json(rb).await?;
         Ok(data.finish)
     }
@@ -937,7 +942,7 @@ impl QuarkClient {
             "auth_meta": auth_meta,
             "task_id": task_id,
         });
-        let rb = self.with_cookie(self.http.post(url).json(&body));
+        let rb = self.with_cookie(self.http().post(url).json(&body));
         let data: UploadAuthData = self.send_json(rb).await?;
         Ok(data.auth_key)
     }
@@ -969,9 +974,7 @@ impl QuarkClient {
             oss_object_url(session),
             session.upload_id
         );
-        let rb = self
-            .http
-            .put(&url)
+        let rb = self.http().put(&url)
             .header("Authorization", auth_key)
             .header("Content-Type", &session.mime_type)
             .header("x-oss-date", &utc_time)
@@ -1031,9 +1034,7 @@ impl QuarkClient {
             .upload_auth(&session.auth_info, &auth_meta, &session.task_id)
             .await?;
         let url = format!("{}?uploadId={}", oss_object_url(session), session.upload_id);
-        let rb = self
-            .http
-            .post(&url)
+        let rb = self.http().post(&url)
             .header("Authorization", auth_key)
             .header("Content-MD5", content_md5)
             .header("Content-Type", "application/xml")
@@ -1060,7 +1061,7 @@ impl QuarkClient {
     pub async fn upload_finish(&self, obj_key: &str, task_id: &str) -> Result<()> {
         let url = self.api_url(PATH_UPLOAD_FINISH, &[])?;
         let body = json!({ "obj_key": obj_key, "task_id": task_id });
-        let rb = self.with_cookie(self.http.post(url).json(&body));
+        let rb = self.with_cookie(self.http().post(url).json(&body));
         self.send_no_data(rb).await
     }
 }
@@ -1227,9 +1228,7 @@ mod tests {
     fn download_requests_use_desktop_ua() {
         let client = QuarkClient::from_cookie(None).unwrap();
         let rb = client.with_download_ua(
-            client
-                .http
-                .get("https://drive-pc.quark.cn/1/clouddrive/file/download"),
+            client.http().get("https://drive-pc.quark.cn/1/clouddrive/file/download"),
         );
         let req = rb.build().unwrap();
         assert_eq!(

@@ -4,19 +4,32 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock, RwLock};
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use futures_util::StreamExt;
 use quark_core::{
     hash_file, is_safe_entry_name, plan_sync, sanitize_file_name, LocalEntry, RemoteEntry,
-    SyncAction, TransferEngine,
+    SyncAction, TransferEngine, TransferEvent,
 };
-use quark_protocol::{ClientConfig, ListPage, QrPoll, QuarkClient, ShareCreated};
-use quark_store::{CredentialStore, ShareRecord, Store, SyncPair, TransferState, TransferTask, SESSION_COOKIE_KEY};
+use quark_protocol::{
+    ClientConfig, ListPage, ProxyMode, ProxyProbeResult, ProxySettings, QrPoll, QuarkClient,
+    ReleaseInfo, ShareCreated,
+};
+use quark_store::{
+    CredentialStore, ShareRecord, Store, SyncPair, TransferKind, TransferState, TransferTask,
+    SESSION_COOKIE_KEY,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tauri::{Emitter, Manager, State};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::window::{ProgressBarState, ProgressBarStatus};
+use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, State, WindowEvent};
+use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_notification::NotificationExt;
 use tokio::sync::broadcast;
 
 /// 扫码登录二维码内容模板（夸克 App 扫码页）
@@ -67,9 +80,461 @@ pub struct AppState {
     pub data_dir: PathBuf,
     /// 默认下载根目录（`download_dir` 设置为空时使用）：安装版为用户「下载」文件夹，便携版为 `<data>/downloads`
     pub default_download_root: PathBuf,
+    /// 是否便携模式运行
+    pub portable: bool,
     pub account: RwLock<Option<AccountSnapshot>>,
     /// 隐私空间是否已解锁（仅内存态；锁定即清除）
     pub privacy_unlocked: AtomicBool,
+    /// 是否正在退出（优雅暂停中 / 已放行退出，避免关闭拦截与退出流程重入）
+    pub quitting: AtomicBool,
+    /// 托盘菜单的暂停 / 恢复全部项（随任务状态切换启用态）
+    pub tray_items: StdMutex<Option<TrayMenuItems>>,
+    /// 当前已注册的全局快捷键（`None` 表示未启用）
+    pub hotkey_registered: StdMutex<Option<Shortcut>>,
+    /// 最近一次有效的窗口位置与大小（物理像素）
+    pub window_bounds: StdMutex<WindowBounds>,
+    /// 上次写窗口状态的时间（用于节流）
+    pub last_bounds_save: StdMutex<Option<Instant>>,
+}
+
+/// 托盘菜单动态启用项句柄。
+pub struct TrayMenuItems {
+    pub pause: MenuItem<tauri::Wry>,
+    pub resume: MenuItem<tauri::Wry>,
+}
+
+// ---------- 后台运行与系统集成常量 ----------
+
+const SETTING_CLOSE_TO_TRAY: &str = "close_to_tray";
+const SETTING_AUTOSTART: &str = "autostart";
+const SETTING_SILENT_START: &str = "silent_start";
+const SETTING_NOTIFY_EVENTS: &str = "notify_task_events";
+const SETTING_HOTKEY: &str = "global_hotkey";
+const SETTING_PROXY_MODE: &str = "proxy_mode";
+const SETTING_PROXY_HOST: &str = "proxy_host";
+const SETTING_PROXY_PORT: &str = "proxy_port";
+const SETTING_PROXY_USERNAME: &str = "proxy_username";
+const SETTING_WINDOW_STATE: &str = "window_state";
+
+const CRED_PROXY_PASSWORD: &str = "proxy_password";
+const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Q";
+const AUTOSTART_ARG: &str = "--autostart";
+const TRAY_ID: &str = "main-tray";
+
+/// 窗口位置与大小（物理像素）。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct WindowBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    #[serde(default)]
+    pub maximized: bool,
+}
+
+impl Default for WindowBounds {
+    fn default() -> Self {
+        Self {
+            x: 120,
+            y: 80,
+            width: 1360,
+            height: 860,
+            maximized: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct SystemSettingsDto {
+    close_to_tray: bool,
+    autostart: bool,
+    silent_start: bool,
+    notify_enabled: bool,
+    hotkey: String,
+    hotkey_active: bool,
+    default_hotkey: String,
+    portable: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct ProxySettingsDto {
+    mode: ProxyMode,
+    host: String,
+    port: u16,
+    username: String,
+    has_password: bool,
+}
+
+/// 前端提交的代理设置（`password` 留空表示不修改已保存密码）。
+#[derive(Debug, Clone, Deserialize)]
+struct ProxySettingsInput {
+    mode: ProxyMode,
+    #[serde(default)]
+    host: String,
+    #[serde(default)]
+    port: u16,
+    #[serde(default)]
+    username: String,
+    #[serde(default)]
+    password: String,
+    #[serde(default)]
+    clear_password: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct UpdateInfoDto {
+    current: String,
+    latest: String,
+    has_update: bool,
+    url: String,
+    published_at: String,
+    name: String,
+    notes: String,
+}
+
+fn setting_bool(state: &AppState, key: &str, default: bool) -> bool {
+    state
+        .store
+        .get_setting(key)
+        .ok()
+        .flatten()
+        .map(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "True" | "yes"))
+        .unwrap_or(default)
+}
+
+fn set_bool_setting(state: &AppState, key: &str, value: bool) -> Result<(), String> {
+    state
+        .store
+        .set_setting(key, if value { "1" } else { "0" })
+        .map_err(|e| e.to_string())
+}
+
+fn proxy_mode_to_str(mode: ProxyMode) -> &'static str {
+    match mode {
+        ProxyMode::System => "system",
+        ProxyMode::Direct => "direct",
+        ProxyMode::Http => "http",
+        ProxyMode::Socks5 => "socks5",
+    }
+}
+
+fn proxy_mode_from_str(raw: &str) -> ProxyMode {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "direct" => ProxyMode::Direct,
+        "http" => ProxyMode::Http,
+        "socks5" => ProxyMode::Socks5,
+        _ => ProxyMode::System,
+    }
+}
+
+/// 从 SQLite 读取代理配置（密码由调用方从钥匙串取出传入）。
+fn load_proxy_settings(store: &Store, password: String) -> ProxySettings {
+    let mode = store
+        .get_setting(SETTING_PROXY_MODE)
+        .ok()
+        .flatten()
+        .map(|v| proxy_mode_from_str(&v))
+        .unwrap_or_default();
+    let host = store
+        .get_setting(SETTING_PROXY_HOST)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let port = store
+        .get_setting(SETTING_PROXY_PORT)
+        .ok()
+        .flatten()
+        .and_then(|v| v.trim().parse::<u16>().ok())
+        .unwrap_or(0);
+    let username = store
+        .get_setting(SETTING_PROXY_USERNAME)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    ProxySettings {
+        mode,
+        host,
+        port,
+        username,
+        password,
+    }
+}
+
+/// 将前端输入解析为完整代理配置：留空密码时沿用已保存密码（`use_saved_password`）。
+fn resolve_proxy_input(
+    state: &AppState,
+    input: &ProxySettingsInput,
+    use_saved_password: bool,
+) -> ProxySettings {
+    let saved = if use_saved_password {
+        state
+            .credentials
+            .load(CRED_PROXY_PASSWORD)
+            .ok()
+            .flatten()
+            .map(|(v, _)| v)
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let password = if input.clear_password {
+        String::new()
+    } else if input.password.is_empty() {
+        saved
+    } else {
+        input.password.clone()
+    };
+    ProxySettings {
+        mode: input.mode,
+        host: input.host.trim().to_string(),
+        port: input.port,
+        username: input.username.trim().to_string(),
+        password,
+    }
+}
+
+// ---------- 全局快捷键 ----------
+
+/// 解析快捷键字符串：把用户习惯的 `Win` / `Meta` 修饰键映射为插件接受的 `Super`。
+fn parse_shortcut(raw: &str) -> Result<Shortcut, String> {
+    let normalized: Vec<String> = raw
+        .split('+')
+        .map(|tok| {
+            let t = tok.trim();
+            if t.eq_ignore_ascii_case("win") || t.eq_ignore_ascii_case("meta") {
+                "Super".to_string()
+            } else {
+                t.to_string()
+            }
+        })
+        .collect();
+    normalized
+        .join("+")
+        .parse()
+        .map_err(|_| "不支持的快捷键组合，请使用 Ctrl / Alt / Shift / Win 搭配字母、数字或 F1–F12".to_string())
+}
+
+/// 解析并规范化全局快捷键，返回（规范字符串，Shortcut）。
+/// 规则：至少一个修饰键（Ctrl / Alt / Shift / Win），或单独的 F1–F24。
+fn normalize_hotkey(raw: &str) -> Result<(String, Shortcut), String> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return Err("快捷键不能为空".to_string());
+    }
+    let parsed: Shortcut = parse_shortcut(s)?;
+    if parsed.mods.is_empty() && !is_function_key(parsed.key) {
+        return Err("全局快捷键至少需要一个修饰键（Ctrl / Alt / Shift / Win）".to_string());
+    }
+    let mut parts: Vec<String> = Vec::new();
+    if parsed.mods.contains(Modifiers::CONTROL) {
+        parts.push("Ctrl".to_string());
+    }
+    if parsed.mods.contains(Modifiers::ALT) {
+        parts.push("Alt".to_string());
+    }
+    if parsed.mods.contains(Modifiers::SHIFT) {
+        parts.push("Shift".to_string());
+    }
+    if parsed.mods.contains(Modifiers::SUPER) {
+        parts.push("Win".to_string());
+    }
+    parts.push(hotkey_key_label(parsed.key)?);
+    let canonical = parts.join("+");
+    let shortcut: Shortcut = parse_shortcut(&canonical)?;
+    Ok((canonical, shortcut))
+}
+
+fn is_function_key(code: Code) -> bool {
+    hotkey_key_label(code)
+        .map(|label| label.starts_with('F') && label[1..].parse::<u8>().is_ok())
+        .unwrap_or(false)
+}
+
+fn hotkey_key_label(code: Code) -> Result<String, String> {
+    let dbg = format!("{code:?}");
+    if let Some(rest) = dbg.strip_prefix("Key") {
+        if rest.len() == 1 && rest.chars().next().unwrap().is_ascii_alphabetic() {
+            return Ok(rest.to_string());
+        }
+    }
+    if let Some(rest) = dbg.strip_prefix("Digit") {
+        if rest.len() == 1 && rest.chars().next().unwrap().is_ascii_digit() {
+            return Ok(rest.to_string());
+        }
+    }
+    if let Some(rest) = dbg.strip_prefix('F') {
+        if let Ok(n) = rest.parse::<u8>() {
+            if (1..=24).contains(&n) && !rest.starts_with('0') {
+                return Ok(format!("F{n}"));
+            }
+        }
+    }
+    match dbg.as_str() {
+        "Space" => Ok("Space".to_string()),
+        _ => Err("暂不支持该按键：请使用字母、数字、F1–F12 或空格".to_string()),
+    }
+}
+
+fn apply_hotkey(app: &tauri::AppHandle, raw: &str) -> Result<String, String> {
+    let (canonical, new_shortcut) = normalize_hotkey(raw)?;
+    let state = app.state::<AppState>();
+    let mut guard = state.hotkey_registered.lock().unwrap();
+    if let Some(old) = guard.as_ref() {
+        if *old == new_shortcut {
+            return Ok(canonical);
+        }
+    }
+    let old = guard.take();
+    if let Some(o) = old {
+        let _ = app.global_shortcut().unregister(o);
+    }
+    match app.global_shortcut().register(new_shortcut) {
+        Ok(()) => {
+            *guard = Some(new_shortcut);
+            Ok(canonical)
+        }
+        Err(e) => {
+            if let Some(o) = old {
+                let _ = app.global_shortcut().register(o);
+                *guard = Some(o);
+            }
+            Err(format!(
+                "注册全局快捷键失败（可能已被系统或其他程序占用）：{e}"
+            ))
+        }
+    }
+}
+
+fn unregister_hotkey(app: &tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    let mut guard = state.hotkey_registered.lock().unwrap();
+    if let Some(old) = guard.take() {
+        let _ = app.global_shortcut().unregister(old);
+    }
+}
+
+// ---------- 窗口显示 / 隐藏 / 退出 ----------
+
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+fn toggle_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let visible = window.is_visible().unwrap_or(false);
+        if visible {
+            let _ = window.hide();
+        } else {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }
+}
+
+/// 退出前优雅暂停全部任务并落盘进度，最多等待 3 秒，然后退出进程。
+fn request_quit(app: &tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    if state.quitting.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    save_window_bounds(app, true);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let engine = app.state::<AppState>().engine.clone();
+        let _ = engine.pause_all_and_wait(Duration::from_secs(3)).await;
+        app.exit(0);
+    });
+}
+
+/// 将保存的窗口位置限制在当前可见显示器范围内；完全越界时移动到主显示器居中。
+fn clamp_window_bounds(
+    bounds: WindowBounds,
+    monitors: &[(i32, i32, u32, u32)],
+) -> Option<WindowBounds> {
+    if monitors.is_empty() || bounds.width < 400 || bounds.height < 300 {
+        return None;
+    }
+    const MIN_VISIBLE_X: i64 = 120;
+    const MIN_VISIBLE_Y: i64 = 40;
+    let visible = monitors.iter().any(|(mx, my, mw, mh)| {
+        let left = *mx as i64;
+        let top = *my as i64;
+        let right = left + *mw as i64;
+        let bottom = top + *mh as i64;
+        let x = bounds.x as i64;
+        let y = bounds.y as i64;
+        let w = bounds.width as i64;
+        let h = bounds.height as i64;
+        x + w > left + MIN_VISIBLE_X
+            && x < right - MIN_VISIBLE_X
+            && y + h > top + MIN_VISIBLE_Y
+            && y < bottom - MIN_VISIBLE_Y
+    });
+    if visible {
+        return Some(bounds);
+    }
+    let (mx, my, mw, mh) = monitors[0];
+    let width = bounds.width.min(mw);
+    let height = bounds.height.min(mh);
+    Some(WindowBounds {
+        x: mx + ((mw as i32 - width as i32) / 2).max(0),
+        y: my + ((mh as i32 - height as i32) / 2).max(0),
+        width,
+        height,
+        maximized: bounds.maximized,
+    })
+}
+
+/// 保存主窗口位置与大小到 SQLite；`force=false` 时节流为最多每 2 秒写一次。
+fn save_window_bounds(app: &tauri::AppHandle, force: bool) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    if !force {
+        let mut last = state.last_bounds_save.lock().unwrap();
+        if let Some(t) = *last {
+            if t.elapsed() < Duration::from_secs(2) {
+                return;
+            }
+        }
+        *last = Some(Instant::now());
+    }
+    if window.is_minimized().unwrap_or(false) || !window.is_visible().unwrap_or(false) {
+        return;
+    }
+    let maximized = window.is_maximized().unwrap_or(false);
+    let mut bounds = *state.window_bounds.lock().unwrap();
+    bounds.maximized = maximized;
+    if !maximized {
+        if let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) {
+            if size.width >= 400 && size.height >= 300 {
+                bounds.x = pos.x;
+                bounds.y = pos.y;
+                bounds.width = size.width;
+                bounds.height = size.height;
+            }
+        }
+    }
+    *state.window_bounds.lock().unwrap() = bounds;
+    if let Ok(json) = serde_json::to_string(&bounds) {
+        let _ = state.store.set_setting(SETTING_WINDOW_STATE, &json);
+    }
+}
+
+fn fmt_rate(bytes_per_sec: u64) -> String {
+    if bytes_per_sec >= 1024 * 1024 {
+        format!("{:.1} MB/s", bytes_per_sec as f64 / 1_048_576.0)
+    } else {
+        format!("{:.0} KB/s", bytes_per_sec as f64 / 1024.0)
+    }
 }
 
 fn normalize_cookie(raw: &str) -> String {
@@ -432,6 +897,10 @@ fn open_in_system(path: String, reveal: Option<bool>) -> Result<(), String> {
     let trimmed = path.trim();
     if trimmed.is_empty() {
         return Err("路径为空".to_string());
+    }
+    // 允许直接打开 http(s) 链接（例如「检查更新」打开发布页）
+    if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
+        return spawn_opener(Path::new(trimmed), false);
     }
     let p = PathBuf::from(trimmed);
     if !p.exists() {
@@ -1740,10 +2209,421 @@ async fn privacy_download(
     Ok(task)
 }
 
+// ---------- 后台运行、系统集成与网络代理命令 ----------
+
+#[tauri::command]
+fn get_system_settings(app: tauri::AppHandle, state: State<'_, AppState>) -> SystemSettingsDto {
+    let autostart = app.autolaunch().is_enabled().unwrap_or(false);
+    let hotkey = state
+        .store
+        .get_setting(SETTING_HOTKEY)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| DEFAULT_HOTKEY.to_string());
+    let hotkey_active = state.hotkey_registered.lock().unwrap().is_some();
+    SystemSettingsDto {
+        close_to_tray: setting_bool(&state, SETTING_CLOSE_TO_TRAY, true),
+        autostart,
+        silent_start: setting_bool(&state, SETTING_SILENT_START, true),
+        notify_enabled: setting_bool(&state, SETTING_NOTIFY_EVENTS, true),
+        hotkey: if hotkey.trim().is_empty() {
+            String::new()
+        } else {
+            hotkey
+        },
+        hotkey_active,
+        default_hotkey: DEFAULT_HOTKEY.to_string(),
+        portable: state.portable,
+    }
+}
+
+#[tauri::command]
+fn set_close_to_tray(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    set_bool_setting(&state, SETTING_CLOSE_TO_TRAY, enabled)
+}
+
+#[tauri::command]
+fn set_autostart(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<(), String> {
+    let result = if enabled {
+        app.autolaunch().enable()
+    } else {
+        app.autolaunch().disable()
+    };
+    result.map_err(|e| format!("设置开机启动失败：{e}"))?;
+    let _ = set_bool_setting(&state, SETTING_AUTOSTART, enabled);
+    Ok(())
+}
+
+#[tauri::command]
+fn set_silent_start(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    set_bool_setting(&state, SETTING_SILENT_START, enabled)
+}
+
+#[tauri::command]
+fn set_notify_enabled(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    set_bool_setting(&state, SETTING_NOTIFY_EVENTS, enabled)
+}
+
+#[tauri::command]
+fn set_hotkey(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    accelerator: String,
+) -> Result<String, String> {
+    let canonical = apply_hotkey(&app, &accelerator)?;
+    state
+        .store
+        .set_setting(SETTING_HOTKEY, &canonical)
+        .map_err(|e| e.to_string())?;
+    Ok(canonical)
+}
+
+#[tauri::command]
+fn reset_hotkey(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    unregister_hotkey(&app);
+    state
+        .store
+        .set_setting(SETTING_HOTKEY, "")
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn get_proxy_settings(state: State<'_, AppState>) -> ProxySettingsDto {
+    let cfg = load_proxy_settings(&state.store, String::new());
+    let has_password = state
+        .credentials
+        .load(CRED_PROXY_PASSWORD)
+        .ok()
+        .flatten()
+        .map(|(v, _)| !v.is_empty())
+        .unwrap_or(false);
+    ProxySettingsDto {
+        mode: cfg.mode,
+        host: cfg.host,
+        port: cfg.port,
+        username: cfg.username,
+        has_password,
+    }
+}
+
+#[tauri::command]
+fn save_proxy_settings(
+    state: State<'_, AppState>,
+    input: ProxySettingsInput,
+) -> Result<ProxySettingsDto, String> {
+    let resolved = resolve_proxy_input(&state, &input, true);
+    resolved.validate()?;
+    // 先重建 HTTP 客户端（失败时不影响已保存配置），再持久化设置与密码
+    state
+        .client
+        .apply_proxy(resolved.clone())
+        .map_err(|e| format!("应用代理失败：{e}"))?;
+    state
+        .store
+        .set_setting(SETTING_PROXY_MODE, proxy_mode_to_str(resolved.mode))
+        .map_err(|e| e.to_string())?;
+    state
+        .store
+        .set_setting(SETTING_PROXY_HOST, resolved.host.trim())
+        .map_err(|e| e.to_string())?;
+    state
+        .store
+        .set_setting(SETTING_PROXY_PORT, &resolved.port.to_string())
+        .map_err(|e| e.to_string())?;
+    state
+        .store
+        .set_setting(SETTING_PROXY_USERNAME, resolved.username.trim())
+        .map_err(|e| e.to_string())?;
+
+    let password_changed = input.clear_password || !input.password.is_empty();
+    if password_changed {
+        if resolved.password.is_empty() {
+            let _ = state.credentials.delete(CRED_PROXY_PASSWORD);
+        } else {
+            state
+                .credentials
+                .save(CRED_PROXY_PASSWORD, &resolved.password)
+                .map_err(|e| format!("保存代理密码失败：{e}"))?;
+        }
+    }
+    Ok(ProxySettingsDto {
+        mode: resolved.mode,
+        host: resolved.host,
+        port: resolved.port,
+        username: resolved.username,
+        has_password: !resolved.password.is_empty(),
+    })
+}
+
+#[tauri::command]
+async fn test_proxy_settings(
+    state: State<'_, AppState>,
+    input: ProxySettingsInput,
+) -> Result<ProxyProbeResult, String> {
+    let resolved = resolve_proxy_input(&state, &input, true);
+    quark_protocol::probe_proxy(&resolved).await
+}
+
+#[tauri::command]
+async fn check_update(state: State<'_, AppState>) -> Result<UpdateInfoDto, String> {
+    let http = state.client.http();
+    let info: ReleaseInfo = quark_protocol::fetch_latest_release(&http).await?;
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let latest = info.tag_name.trim_start_matches(['v', 'V']).to_string();
+    Ok(UpdateInfoDto {
+        has_update: quark_protocol::is_newer(&info.tag_name, &current),
+        current,
+        latest,
+        url: info.html_url,
+        published_at: info.published_at,
+        name: info.name,
+        notes: info.body,
+    })
+}
+
+/// 后台状态同步：托盘悬停提示与菜单启用态、任务栏进度条、任务完成/失败系统通知。
+fn spawn_background_watcher(app: tauri::AppHandle) {
+    #[derive(Clone, Copy)]
+    struct Snap {
+        kind: TransferKind,
+        state: TransferState,
+        transferred: u64,
+        total: u64,
+    }
+    let mut rx = app.state::<AppState>().engine.subscribe();
+    tauri::async_runtime::spawn(async move {
+        use std::collections::HashMap;
+        let mut snaps: HashMap<String, Snap> = HashMap::new();
+        let mut last_bytes: Option<(u64, u64)> = None;
+        let mut last_progress: Option<u64> = None;
+        {
+            let state = app.state::<AppState>();
+            if let Ok(tasks) = state.store.list_tasks() {
+                for t in tasks {
+                    snaps.insert(
+                        t.id,
+                        Snap {
+                            kind: t.kind,
+                            state: t.state,
+                            transferred: t.transferred,
+                            total: t.total_size,
+                        },
+                    );
+                }
+            }
+        }
+        let mut ticker = tokio::time::interval(Duration::from_millis(1000));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                ev = rx.recv() => {
+                    match ev {
+                        Ok(TransferEvent::StateChanged { task_id, state: new_state, error }) => {
+                            let st = app.state::<AppState>();
+                            if let Some(snap) = snaps.get_mut(&task_id) {
+                                snap.state = new_state;
+                            } else if let Ok(Some(t)) = st.store.get_task(&task_id) {
+                                snaps.insert(
+                                    task_id.clone(),
+                                    Snap {
+                                        kind: t.kind,
+                                        state: new_state,
+                                        transferred: t.transferred,
+                                        total: t.total_size,
+                                    },
+                                );
+                            }
+                            if matches!(new_state, TransferState::Done | TransferState::Failed) {
+                                maybe_notify(&app, &task_id, new_state, error.as_deref());
+                            }
+                        }
+                        Ok(TransferEvent::Progress { task_id, transferred, total_size }) => {
+                            if let Some(snap) = snaps.get_mut(&task_id) {
+                                snap.transferred = transferred;
+                                snap.total = total_size;
+                            }
+                        }
+                        Err(broadcast::error::RecvError::Lagged(_)) => {
+                            let st = app.state::<AppState>();
+                            snaps.clear();
+                            if let Ok(tasks) = st.store.list_tasks() {
+                                for t in tasks {
+                                    snaps.insert(
+                                        t.id,
+                                        Snap {
+                                            kind: t.kind,
+                                            state: t.state,
+                                            transferred: t.transferred,
+                                            total: t.total_size,
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+                _ = ticker.tick() => {
+                    let st = app.state::<AppState>();
+                    let running = snaps
+                        .values()
+                        .filter(|s| matches!(s.state, TransferState::Running))
+                        .count();
+                    let queued = snaps
+                        .values()
+                        .filter(|s| matches!(s.state, TransferState::Queued))
+                        .count();
+                    let resumable = snaps
+                        .values()
+                        .filter(|s| {
+                            matches!(
+                                s.state,
+                                TransferState::Paused
+                                    | TransferState::Failed
+                                    | TransferState::Cancelled
+                            )
+                        })
+                        .count();
+                    let mut down_bytes = 0u64;
+                    let mut up_bytes = 0u64;
+                    let mut done = 0u64;
+                    let mut total = 0u64;
+                    for s in snaps.values().filter(|s| matches!(s.state, TransferState::Running)) {
+                        match s.kind {
+                            TransferKind::Download => down_bytes += s.transferred,
+                            TransferKind::Upload => up_bytes += s.transferred,
+                        }
+                        if s.total > 0 {
+                            done += s.transferred.min(s.total);
+                            total += s.total;
+                        }
+                    }
+                    let (down_speed, up_speed) = match last_bytes {
+                        Some((pd, pu)) => (
+                            down_bytes.saturating_sub(pd),
+                            up_bytes.saturating_sub(pu),
+                        ),
+                        None => (0, 0),
+                    };
+                    last_bytes = Some((down_bytes, up_bytes));
+                    let tooltip = if running == 0 && queued == 0 {
+                        "夸克网盘 Lite · 无进行中任务".to_string()
+                    } else {
+                        let mut parts: Vec<String> = Vec::new();
+                        if running > 0 {
+                            parts.push(format!("传输中 {running}"));
+                        }
+                        if queued > 0 {
+                            parts.push(format!("排队 {queued}"));
+                        }
+                        if down_speed > 0 {
+                            parts.push(format!("下载 {}", fmt_rate(down_speed)));
+                        }
+                        if up_speed > 0 {
+                            parts.push(format!("上传 {}", fmt_rate(up_speed)));
+                        }
+                        format!("夸克网盘 Lite\n{}", parts.join(" · "))
+                    };
+                    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+                        let _ = tray.set_tooltip(Some(tooltip));
+                    }
+                    if let Ok(guard) = st.tray_items.lock() {
+                        if let Some(items) = guard.as_ref() {
+                            let _ = items.pause.set_enabled(running + queued > 0);
+                            let _ = items.resume.set_enabled(resumable > 0);
+                        }
+                    }
+                    // 任务栏进度：有运行/排队任务时显示总进度，否则隐藏
+                    let pb = if total > 0 && (running > 0 || queued > 0) {
+                        Some((done.saturating_mul(100) / total).min(100))
+                    } else {
+                        None
+                    };
+                    if pb != last_progress {
+                        if let Some(win) = app.get_webview_window("main") {
+                            let state = if let Some(p) = pb {
+                                ProgressBarState {
+                                    status: Some(ProgressBarStatus::Normal),
+                                    progress: Some(p),
+                                }
+                            } else {
+                                ProgressBarState {
+                                    status: Some(ProgressBarStatus::None),
+                                    progress: None,
+                                }
+                            };
+                            let _ = win.set_progress_bar(state);
+                        }
+                        last_progress = pb;
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// 任务完成/失败系统通知：设置开启、且主窗口不可见或未聚焦时提醒（避免前台打扰）。
+fn maybe_notify(
+    app: &tauri::AppHandle,
+    task_id: &str,
+    state: TransferState,
+    error: Option<&str>,
+) {
+    let st = app.state::<AppState>();
+    if !setting_bool(&st, SETTING_NOTIFY_EVENTS, true) {
+        return;
+    }
+    if let Some(win) = app.get_webview_window("main") {
+        if win.is_visible().unwrap_or(false) && win.is_focused().unwrap_or(false) {
+            return;
+        }
+    }
+    let Ok(Some(task)) = st.store.get_task(task_id) else {
+        return;
+    };
+    let action = if task.kind == TransferKind::Upload {
+        "上传"
+    } else {
+        "下载"
+    };
+    let (title, body) = match state {
+        TransferState::Done => (format!("{action}完成"), task.file_name.clone()),
+        TransferState::Failed => (
+            format!("{action}失败"),
+            format!("{}：{}", task.file_name, error.unwrap_or("未知错误")),
+        ),
+        _ => return,
+    };
+    let _ = app.notification().builder().title(title).body(body).show();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let single_instance = tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        show_main_window(app);
+    });
+    let shortcut_plugin = tauri_plugin_global_shortcut::Builder::new()
+        .with_handler(|app, _shortcut, event| {
+            if event.state() == ShortcutState::Pressed {
+                toggle_main_window(app);
+            }
+        })
+        .build();
     tauri::Builder::default()
+        // 单实例需最先注册：重复启动时唤起已有主窗口而不是新开进程
+        .plugin(single_instance)
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![AUTOSTART_ARG]),
+        ))
+        .plugin(tauri_plugin_notification::init())
+        .plugin(shortcut_plugin)
         .setup(|app| {
             let _ = APP_HANDLE.set(app.handle().clone());
             let (data_dir, portable) = resolve_data_dir(app.handle());
@@ -1768,9 +2648,23 @@ pub fn run() {
                     }
                 }
             }
-            let client = Arc::new(QuarkClient::new(ClientConfig::default(), None)?);
-            let engine = TransferEngine::new(client.clone(), store.clone());
+
             let credentials = CredentialStore::new(data_dir.join("credentials.json"), None);
+            let proxy_password = credentials
+                .load(CRED_PROXY_PASSWORD)
+                .ok()
+                .flatten()
+                .map(|(v, _)| v)
+                .unwrap_or_default();
+            let proxy_settings = load_proxy_settings(&store, proxy_password);
+            let client = Arc::new(QuarkClient::new(
+                ClientConfig {
+                    proxy: proxy_settings,
+                    ..Default::default()
+                },
+                None,
+            )?);
+            let engine = TransferEngine::new(client.clone(), store.clone());
 
             // 恢复上次保存的传输参数
             if let Ok(Some(v)) = store.get_setting("download_connections") {
@@ -1831,6 +2725,107 @@ pub fn run() {
                 }
             });
 
+            // 系统托盘：左键显示/隐藏主窗口，右键菜单提供常用操作
+            let show_item = MenuItem::with_id(app, "tray_show", "显示主窗口", true, None::<&str>)?;
+            let pause_item =
+                MenuItem::with_id(app, "tray_pause_all", "暂停全部传输", false, None::<&str>)?;
+            let resume_item =
+                MenuItem::with_id(app, "tray_resume_all", "恢复全部传输", false, None::<&str>)?;
+            let downloads_item =
+                MenuItem::with_id(app, "tray_open_downloads", "打开下载目录", true, None::<&str>)?;
+            let settings_item = MenuItem::with_id(app, "tray_settings", "设置", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "tray_quit", "退出", true, None::<&str>)?;
+            let sep1 = PredefinedMenuItem::separator(app)?;
+            let sep2 = PredefinedMenuItem::separator(app)?;
+            let tray_menu = Menu::with_items(
+                app,
+                &[
+                    &show_item,
+                    &pause_item,
+                    &resume_item,
+                    &sep1,
+                    &downloads_item,
+                    &settings_item,
+                    &sep2,
+                    &quit_item,
+                ],
+            )?;
+            let tray_icon = app
+                .default_window_icon()
+                .cloned()
+                .ok_or("缺少应用图标，无法创建系统托盘")?;
+            TrayIconBuilder::with_id(TRAY_ID)
+                .icon(tray_icon)
+                .tooltip("夸克网盘 Lite")
+                .menu(&tray_menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "tray_show" => show_main_window(app),
+                    "tray_pause_all" => {
+                        let engine = app.state::<AppState>().engine.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ = engine.pause_all().await;
+                        });
+                    }
+                    "tray_resume_all" => {
+                        let engine = app.state::<AppState>().engine.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ = engine.resume_all().await;
+                        });
+                    }
+                    "tray_open_downloads" => {
+                        let state = app.state::<AppState>();
+                        let dir = default_download_dir(&state);
+                        if std::fs::create_dir_all(&dir).is_ok() {
+                            let _ = spawn_opener(&dir, false);
+                        }
+                    }
+                    "tray_settings" => {
+                        show_main_window(app);
+                        let _ = app.emit("navigate-settings", ());
+                    }
+                    "tray_quit" => request_quit(app),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| match event {
+                    TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } => toggle_main_window(tray.app_handle()),
+                    TrayIconEvent::DoubleClick {
+                        button: MouseButton::Left,
+                        ..
+                    } => show_main_window(tray.app_handle()),
+                    _ => {}
+                })
+                .build(app)?;
+
+            // 恢复窗口位置与大小（并修正到可见显示器范围）
+            let window = app.get_webview_window("main").ok_or("缺少主窗口")?;
+            let saved_bounds: Option<WindowBounds> = store
+                .get_setting(SETTING_WINDOW_STATE)
+                .ok()
+                .flatten()
+                .and_then(|v| serde_json::from_str(&v).ok());
+            let monitor_rects: Vec<(i32, i32, u32, u32)> = app
+                .available_monitors()
+                .unwrap_or_default()
+                .iter()
+                .map(|m| (m.position().x, m.position().y, m.size().width, m.size().height))
+                .collect();
+            let mut initial_bounds = saved_bounds.unwrap_or_default();
+            if let Some(saved) = saved_bounds {
+                if let Some(clamped) = clamp_window_bounds(saved, &monitor_rects) {
+                    let _ = window.set_size(PhysicalSize::new(clamped.width, clamped.height));
+                    let _ = window.set_position(PhysicalPosition::new(clamped.x, clamped.y));
+                    if clamped.maximized {
+                        let _ = window.maximize();
+                    }
+                    initial_bounds = clamped;
+                }
+            }
+
             // 安装版默认下载到用户「下载」文件夹；便携版保持 <exe>/data/downloads
             let download_root =
                 resolve_download_root(portable, &data_dir, app.path().download_dir().ok());
@@ -1841,10 +2836,72 @@ pub fn run() {
                 credentials,
                 data_dir,
                 default_download_root: download_root,
+                portable,
                 account: RwLock::new(None),
                 privacy_unlocked: AtomicBool::new(false),
+                quitting: AtomicBool::new(false),
+                tray_items: StdMutex::new(Some(TrayMenuItems {
+                    pause: pause_item,
+                    resume: resume_item,
+                })),
+                hotkey_registered: StdMutex::new(None),
+                window_bounds: StdMutex::new(initial_bounds),
+                last_bounds_save: StdMutex::new(None),
             });
+
+            // 恢复全局快捷键（默认 Ctrl+Alt+Q；设置为空表示已禁用）
+            let hotkey_setting = app
+                .state::<AppState>()
+                .store
+                .get_setting(SETTING_HOTKEY)
+                .ok()
+                .flatten();
+            let hotkey_to_use = hotkey_setting.unwrap_or_else(|| DEFAULT_HOTKEY.to_string());
+            if !hotkey_to_use.trim().is_empty() {
+                if let Err(err) = apply_hotkey(app.handle(), &hotkey_to_use) {
+                    eprintln!("全局快捷键未启用：{err}");
+                }
+            }
+
+            // 后台状态同步：托盘提示与菜单态、任务栏进度、完成/失败通知
+            spawn_background_watcher(app.handle().clone());
+
+            // 开机自启且开启静默启动时不显示窗口，直接驻留托盘；否则正常显示并聚焦
+            let launched_by_autostart = std::env::args().any(|a| a == AUTOSTART_ARG);
+            let silent_start = setting_bool(&app.state::<AppState>(), SETTING_SILENT_START, true);
+            if launched_by_autostart && silent_start {
+                eprintln!("开机静默启动：主窗口保持隐藏，驻留系统托盘");
+            } else {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return;
+            }
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    let app = window.app_handle();
+                    let Some(state) = app.try_state::<AppState>() else {
+                        return;
+                    };
+                    if !state.quitting.load(Ordering::SeqCst)
+                        && setting_bool(&state, SETTING_CLOSE_TO_TRAY, true)
+                    {
+                        api.prevent_close();
+                        save_window_bounds(app, true);
+                        let _ = window.hide();
+                    } else {
+                        save_window_bounds(app, true);
+                    }
+                }
+                WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                    save_window_bounds(window.app_handle(), false);
+                }
+                _ => {}
+            }
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
@@ -1891,6 +2948,17 @@ pub fn run() {
             set_setting,
             get_engine_settings,
             set_engine_settings,
+            get_system_settings,
+            set_close_to_tray,
+            set_autostart,
+            set_silent_start,
+            set_notify_enabled,
+            set_hotkey,
+            reset_hotkey,
+            get_proxy_settings,
+            save_proxy_settings,
+            test_proxy_settings,
+            check_update,
             preview_blob,
             share_parse,
             share_save,
@@ -1905,8 +2973,19 @@ pub fn run() {
             privacy_upload,
             privacy_download
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running 夸克网盘 Lite");
+        .build(tauri::generate_context!())
+        .expect("error while building 夸克网盘 Lite")
+        .run(|app, event| {
+            if let RunEvent::ExitRequested { api, .. } = event {
+                if let Some(state) = app.try_state::<AppState>() {
+                    if !state.quitting.load(Ordering::SeqCst) {
+                        // 任何退出路径都先优雅暂停并落盘进度，再真正退出
+                        api.prevent_exit();
+                        request_quit(app);
+                    }
+                }
+            }
+        });
 }
 
 #[cfg(test)]
@@ -1954,5 +3033,54 @@ mod tests {
             resolve_download_root(true, data, Some(user_dl.to_path_buf())),
             data.join("downloads")
         );
+    }
+
+    #[test]
+    fn normalizes_global_hotkeys() {
+        let (canonical, _) = normalize_hotkey("ctrl+alt+q").unwrap();
+        assert_eq!(canonical, "Ctrl+Alt+Q");
+        assert_eq!(normalize_hotkey("Shift+Ctrl+F5").unwrap().0, "Ctrl+Shift+F5");
+        assert_eq!(normalize_hotkey("F8").unwrap().0, "F8");
+        assert_eq!(normalize_hotkey("Win+Space").unwrap().0, "Win+Space");
+        assert!(normalize_hotkey("Q").is_err(), "单字母必须拒绝");
+        assert!(normalize_hotkey("").is_err());
+        assert!(normalize_hotkey("Ctrl+Alt+Q+A").is_err());
+        assert!(normalize_hotkey("Ctrl+Alt+不支持的键").is_err());
+    }
+
+    #[test]
+    fn clamps_window_bounds_into_visible_monitors() {
+        let monitors = [(0, 0, 1920, 1080), (1920, 0, 1920, 1080)];
+        let normal = WindowBounds {
+            x: 100,
+            y: 100,
+            width: 1360,
+            height: 860,
+            maximized: false,
+        };
+        let kept = clamp_window_bounds(normal, &monitors).unwrap();
+        assert_eq!((kept.x, kept.y, kept.width, kept.height), (100, 100, 1360, 860));
+
+        // 落在已断开的外接屏坐标 → 拉回主屏并与可见区域重叠
+        let off = WindowBounds {
+            x: 5000,
+            y: 200,
+            width: 1360,
+            height: 860,
+            maximized: false,
+        };
+        let fixed = clamp_window_bounds(off, &monitors).unwrap();
+        assert!(fixed.x >= 0 && fixed.x + fixed.width as i32 <= 1920);
+        assert!(fixed.y >= 0 && fixed.y + fixed.height as i32 <= 1080);
+
+        let tiny = WindowBounds {
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 100,
+            maximized: false,
+        };
+        assert!(clamp_window_bounds(tiny, &monitors).is_none());
+        assert!(clamp_window_bounds(normal, &[]).is_none());
     }
 }

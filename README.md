@@ -4,8 +4,8 @@
 
 <div align="center">
 
-[![Version](https://img.shields.io/badge/version-v1.1.3-8B6DF2?style=flat-square)](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/releases)
-[![License](https://img.shields.io/badge/license-MIT-2F9E6E?style=flat-square)](LICENSE)
+[![Version](https://img.shields.io/badge/version-v1.2.0-8B6DF2?style=flat-square)](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/releases)
+[![License](https://img.shields.io/badge/license-GPLv3-2F9E6E?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square)](#下载安装)
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app)
 [![Rust](https://img.shields.io/badge/core-Rust-DEA584?style=flat-square&logo=rust&logoColor=white)](crates/)
@@ -81,6 +81,9 @@
 | 🔒 | **隐私空间** | 独立密码解锁，解锁状态只存在内存里；离开页面自动上锁并清理隐私传输任务 |
 | 🎨 | **界面与主题** | Windows 11 Fluent 风格 + 月光紫强调色；深色 / 浅色 / 跟随系统；紧凑 / 标准两种密度 |
 | 💻 | **系统集成** | 系统文件选择框、系统默认程序打开文件、打开下载目录与数据目录；绿色便携模式；旧版本数据自动迁移 |
+| 🧩 | **后台运行与托盘** | 关闭窗口默认最小化到托盘继续传输；托盘左键显示/隐藏、右键菜单（暂停/恢复全部、打开下载目录、设置、退出）；单实例防止重复启动；任务栏总进度条；窗口位置大小记忆 |
+| ⚡ | **开机启动与全局快捷键** | 开机启动与开机静默启动（不显示窗口直接驻留托盘并继续任务）；全局热键「显示/隐藏主窗口」可自定义录制（默认 `Ctrl+Alt+Q`），支持禁用与冲突提示 |
+| 🌐 | **网络代理与更新** | 后端全量请求支持跟随系统 / 直连 / HTTP(S) / SOCKS5（含认证，密码存系统钥匙串）；支持测试连接与即时生效；设置页可检查 GitHub 最新正式版并打开发布页 |
 
 ---
 
@@ -175,6 +178,18 @@
 
 ---
 
+## v1.2.0 更新
+
+- **后台运行与系统托盘**：关闭主窗口 / Alt+F4 默认最小化到系统托盘，上传下载继续在后台进行（可在设置里关闭该行为改为直接退出）；托盘左键点击显示 / 隐藏主窗口，右键菜单提供「显示主窗口 / 暂停全部传输 / 恢复全部传输 / 打开下载目录 / 设置 / 退出」；托盘悬停提示实时显示传输中任务数与上/下行速度。
+- **单实例**：重复双击程序或快捷方式不再启动第二个进程与托盘图标，而是直接唤起已有主窗口。
+- **开机启动与开机静默启动**：安装版与便携版均可在设置中开启开机启动（当前用户启动项，无需管理员权限）；配合「开机静默启动」时开机不显示主窗口、直接驻留托盘并自动继续未完成的任务。
+- **自定义全局快捷键**：系统级热键「显示 / 隐藏主窗口」，默认 `Ctrl+Alt+Q`，点击录制即可改成任意组合键（至少一个修饰键，或单独 F1–F12），支持清除停用；被系统或其他程序占用时给出明确提示且不丢失原有效热键。
+- **网络代理**：接口请求、上传下载、同步与检查更新统一支持「跟随系统 / 直连 / HTTP(S) / SOCKS5（socks5h）」四种模式；手动代理可选用户名密码认证，密码保存在系统钥匙串（写入失败会明确报错，不回落明文文件），不写入 SQLite；设置页提供「测试连接」（访问夸克网页入口验证链路与延迟）与「保存并应用」，保存后即时生效、无需重启。
+- **任务通知与优雅退出**：下载 / 上传完成或失败时发送系统通知（主窗口在前台聚焦时不打扰，可在设置关闭）；从托盘「退出」或关闭程序前自动暂停进行中任务并落盘断点进度，最多等待 3 秒，下次启动可继续。
+- **桌面体验增强**：任务栏显示传输总进度条；记住主窗口位置与大小（含最大化状态），重启恢复并自动修正到当前可见显示器范围；设置页新增「后台与系统」分区，所有开关即时生效；「关于」中新增「检查更新」，从 GitHub Releases 获取最新正式版本并展示更新说明。
+- **许可证变更**：项目许可证由 MIT 变更为 **GNU General Public License v3.0（GPL-3.0-only）**，`LICENSE` 为 GPLv3 官方全文，Cargo / npm / 文档同步更新。
+- **发版流程**：Release 说明改为自动从本段更新日志生成（`release.yml` 会校验并抽取 `README.md` 对应版本的「更新」段落，缺失时发版失败），确保每次 Release 都明确列出修复与更新内容。
+
 ## v1.1.3 更新
 
 - **暂停 / 恢复不再重下**：大文件并行下载的每个分片进度会持久化到 `.qdrpart.state`，点暂停、失败或重启后再恢复，只补下未完成区间，进度从断点继续；完成后自动清理临时文件。
@@ -205,7 +220,9 @@
 
 - 分享相关接口来自社区实测归纳，尚未用真实账号二次校准；如果解析或创建失败，欢迎带着错误提示到 [Issues](https://github.com/Snowmelt-Luna/quark-clouddrive-lite/issues) 反馈（**请不要附带 Cookie 或含敏感信息的截图**）。
 - 隐私空间是「独立密码 + 独立网盘目录」实现，并非夸克官方隐私空间专用接口。
-- 安装包未签名（见上文提示）；自动更新暂未接入，请关注 Releases 页面。
+- 安装包未签名（见上文提示）；自动更新暂未接入（仅提供「检查更新」提示与打开发布页，不做自动下载安装）。
+- 代理「跟随系统」读取系统代理服务器设置与环境变量，不支持 PAC 自动配置脚本；SOCKS5 使用 `socks5h` 远端解析域名。
+- Windows 系统通知依赖系统通知权限；绿色便携版未注册安装信息时，通知可能以 PowerShell/宿主名称显示。
 - 当前仅提供 Windows 自动构建产物；macOS / Linux 可按开发文档自行构建。
 - Windows 上使用自绘标题栏，因此不显示系统 Snap Layouts 悬停面板（拖拽吸附与双击最大化仍正常）。
 
@@ -218,7 +235,7 @@
 ```bash
 git clone https://github.com/Snowmelt-Luna/quark-clouddrive-lite.git
 cd quark-clouddrive-lite
-cargo test --workspace                # 核心库 28 个测试（本地假服务，无需真实账号）
+cargo test --workspace                # 核心库 33 个测试（本地假服务，无需真实账号）
 cd apps/desktop && npm install && npm run tauri dev
 ```
 
@@ -230,6 +247,6 @@ cd apps/desktop && npm install && npm run tauri dev
 - 接口来自夸克网页端，可能随官方更新失效；账号与数据风险由使用者自行承担。
 - 不绕过会员、限速、付费能力与人机校验，请只操作自己的账号数据。
 - 参考的开源项目（quarkpan-rs、QuarkDrive、quark-netdisk-cli、pan-dl）仅作协议与设计参考，代码为独立实现。
-- 项目以 [MIT License](LICENSE) 开源。
+- 项目以 [GPL-3.0-only](LICENSE) 开源（GNU General Public License v3.0，SPDX：`GPL-3.0-only`）。
 
 <div align="center"><sub>如果这个项目让你的夸克网盘清静了一点，欢迎点个 Star ⭐</sub></div>

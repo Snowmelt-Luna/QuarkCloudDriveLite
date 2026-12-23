@@ -30,12 +30,53 @@ jobs:
         id: tag
         shell: bash
         run: |
+          VER=$(node -p "require('./apps/desktop/package.json').version")
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
           if [ "${{ github.ref_type }}" = "tag" ]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
-            VER=$(node -p "require('./apps/desktop/package.json').version")
             echo "tag=v${VER}-dev.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Generate release notes from README
+        shell: bash
+        run: |
+          VER="${{ steps.tag.outputs.version }}"
+          node - "$VER" <<'NODE'
+          const fs = require('fs');
+          const ver = process.argv[2];
+          const md = fs.readFileSync('README.md', 'utf8').split(/\r?\n/);
+          const esc = ver.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const startRe = new RegExp(`^##\\s+v?${esc}\\s*更新`);
+          const start = md.findIndex((l) => startRe.test(l));
+          if (start < 0) {
+            console.error(`README.md 缺少「## v${ver} 更新」段落：每次 Release 必须写清修复与更新内容，发版已中止`);
+            process.exit(1);
+          }
+          const lines = [];
+          for (let i = start + 1; i < md.length; i++) {
+            if (/^##\s+/.test(md[i])) break;
+            lines.push(md[i]);
+          }
+          const changelog = lines.join('\n').trim();
+          if (!changelog) {
+            console.error(`README.md 的「## v${ver} 更新」段落为空，发版已中止`);
+            process.exit(1);
+          }
+          const body = `夸克网盘 Lite v${ver} · Quark-Clouddrive-Lite · 第三方夸克网盘轻量桌面客户端（非官方）
+
+          ## 本次更新
+          ${changelog}
+
+          ## 下载（当前仅提供 Windows 版）
+          - Windows：NSIS 安装包（.exe）或 MSI；另有绿色便携版 \`Quark-Clouddrive-Lite_${ver}_windows-x64_portable.zip\`（附 .sha256）
+          - 绿色便携版：解压到任意可写目录，双击 \`Quark-Clouddrive-Lite.exe\`，数据保存在同目录 \`data\\\`，可整体拷贝到 U 盘
+          - 安装包未做代码签名：SmartScreen 提示时选择「更多信息 → 仍要运行」
+
+          > 本项目为第三方个人账号文件管理客户端，与夸克官方无任何关联；不绕过会员、限速、付费能力与人机校验。`;
+          fs.writeFileSync('release_notes.md', body + '\n', 'utf8');
+          console.log(`Release 说明已生成：v${ver}，更新日志 ${changelog.length} 字符`);
+          NODE
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -122,3 +163,13 @@ jobs:
         run: |
           gh release upload "${{ steps.tag.outputs.tag }}" \
             portable/*.zip portable/*.zip.sha256 --clobber
+
+      # 用从 README 更新日志生成的说明覆盖 tauri-action 的默认模板，保证每次 Release 都写清修复与更新内容
+      - name: Apply release notes to draft release
+        if: matrix.platform == 'windows-latest'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release edit "${{ steps.tag.outputs.tag }}" --notes-file release_notes.md
+          echo "已写入 Release 说明：$(wc -c < release_notes.md) 字节"

@@ -176,3 +176,17 @@ Quark-Clouddrive-Lite/
 - **安装版默认下载目录**：`AppState.default_download_root` 启动时解析，安装版取 `app.path().download_dir()`（用户「下载」文件夹，失败回退数据目录 `downloads`），便携版保持 `<data>/downloads`；设置页占位文案与 README / USER_GUIDE / FAQ / SECURITY / DEVELOPMENT 同步。
 - **顺带修正**：恢复 `package-lock.json` 中 `picocolors` 被先前 replace_all 误改的版本号（1.1.2 → 1.1.1，与 resolved 一致）。
 - **验证**：`cargo test --workspace` 29 通过（e2e 新增 `parallel_download_pause_and_resume_keeps_progress`）、`src-tauri` 测试 2 通过（新增 `install_mode_defaults_to_user_downloads_and_portable_stays_local`）、`cargo check` 无警告、`npm run build` 通过。
+
+## 12. v1.2.0 交付记录（2026-12-23）
+
+- **后台运行与系统托盘**：`tauri` 启用 `tray-icon` / `image-png` 特性；`TrayIconBuilder`（id `main-tray`）左键单击显示/隐藏主窗口、双击显示并聚焦；右键菜单含显示主窗口 / 暂停全部传输 / 恢复全部传输 / 打开下载目录 / 设置 / 退出（暂停、恢复项按任务状态动态启用）；托盘 tooltip 由后台事件任务每秒刷新（传输中/排队数与上下行速度）。`WindowEvent::CloseRequested` 在 `close_to_tray`（默认开启）时 `prevent_close` 并隐藏窗口，否则放行；`tauri.conf.json` 主窗口 `visible:false`，由 setup 按启动参数决定显示或静默驻留。
+- **单实例与窗口记忆**：`tauri-plugin-single-instance` 二次启动时唤起已有主窗口；保存 `window_state`（物理位置/大小/最大化）并节流写入，启动时按当前显示器范围修正（`clamp_window_bounds` 单测覆盖）。
+- **开机启动 / 静默启动**：`tauri-plugin-autostart` 以 `--autostart` 参数注册；启动参数命中且 `silent_start` 开启时不显示窗口；静默启动下前端仍执行 `auth_status` → `recover_interrupted` 自动续传。
+- **全局快捷键**：`tauri-plugin-global-shortcut` 注册「显示/隐藏主窗口」，默认 `Ctrl+Alt+Q`；Rust 侧 `normalize_hotkey` 校验并规范化（支持 Win 映射 Super、F1–F24 单键），注册失败回滚原热键并返回中文原因；设置项 `global_hotkey` 为空表示停用。
+- **网络代理**：`quark-protocol` 新增 `proxy.rs`（`ProxyMode` System/Direct/Http/Socks5、`ProxySettings` 密码脱敏 Debug、`build_http_client`、`probe_proxy`）与 `update.rs`（GitHub latest release、版本比较）；reqwest 增加 `socks` 与 `system-proxy` 特性；`QuarkClient.http` 改为 `RwLock<reqwest::Client>` 并新增 `apply_proxy` 运行时重建；代理密码存钥匙串键 `proxy_password`，模式/主机/端口/用户名存 SQLite；`test_proxy_settings` 用候选配置探测 `pan.quark.cn`，`save_proxy_settings` 先重建客户端再持久化。
+- **通知、进度与优雅退出**：完成/失败时（且窗口不可见或未聚焦）通过 `tauri-plugin-notification` 发通知；任务栏通过 `set_progress_bar` 显示总进度；`TransferEngine::pause_all_and_wait(3s)` 在 `ExitRequested` 与托盘退出时先暂停落盘再退出。
+- **检查更新**：`check_update` 复用带代理的客户端请求 GitHub Releases API，返回当前/最新版本、是否有更新、链接与截断后的更新说明；前端在「关于」中展示并可调用系统浏览器打开发布页（`open_in_system` 支持 http(s) URL）。
+- **设置界面**：新增「后台与系统」面板（开关即时生效、快捷键录制器 `HotkeyRecorder.tsx` 含录制/清除/冲突与未生效提示、代理模式分段控件与表单、测试/保存动作与行内状态）；前端 `backend.ts` 新增对应 IPC 与类型；App 监听 `navigate-settings` 事件打开设置页。
+- **许可证**：`LICENSE` 替换为 GNU GPL v3 官方全文；Cargo workspace / src-tauri `license = "GPL-3.0-only"`、`package.json` `license`、README 徽章与文档同步。
+- **Release 说明必写**：`release.yml` 在构建前从 README 抽取 `## v<版本> 更新` 段落并生成 `release_notes.md`（缺失或为空直接失败），构建上传后用 `gh release edit --notes-file` 覆盖 draft Release 说明。
+- **验证**：`cargo test --workspace` 33 通过（protocol 13：新增代理校验/构建/脱敏与版本比较 4 项）、`src-tauri --lib` 4 通过、`cargo check` 无警告、`npm run build` 通过。

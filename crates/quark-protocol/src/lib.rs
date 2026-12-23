@@ -8,7 +8,11 @@ pub mod cookie;
 pub mod endpoints;
 pub mod error;
 pub mod model;
+pub mod proxy;
+pub mod update;
 
 pub use client::{ClientConfig, QuarkClient};
 pub use error::{ProtocolError, Result};
 pub use model::*;
+pub use proxy::{build_http_client, probe_proxy, ProxyMode, ProxyProbeResult, ProxySettings};
+pub use update::{fetch_latest_release, is_newer, parse_version, ReleaseInfo};

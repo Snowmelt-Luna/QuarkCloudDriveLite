@@ -1131,3 +1131,228 @@
   padding: 0 8px;
   font-size: 12px;
 }
+
+/* ---------- 后台与系统设置（v1.2.0） ---------- */
+
+.setting-group-label {
+  margin-top: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-3);
+  letter-spacing: 0.02em;
+}
+
+.setting-group-label:first-child {
+  margin-top: 0;
+}
+
+/* 扁平开关：轨道 38×22，滑块 16×16，关闭/开启两态 + 聚焦环 */
+.switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 38px;
+  height: 22px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--stroke-input);
+  background: var(--bg-surface-2);
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.switch[data-on] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid var(--stroke-strong);
+  background: var(--bg-layer);
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+
+.switch[data-on] .switch-knob {
+  transform: translateX(16px);
+  border-color: var(--accent-on);
+  background: var(--accent-on);
+}
+
+.hotkey-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+  max-width: 300px;
+}
+
+.hotkey-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hotkey-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 172px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--stroke-input);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.hotkey-box:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.hotkey-box[data-recording] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.hotkey-box:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.hotkey-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hotkey-keys kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--stroke);
+  background: var(--bg-layer-2);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+}
+
+.hotkey-hint {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.hotkey-msg {
+  font-size: 11.5px;
+  line-height: 1.5;
+  text-align: right;
+  word-break: break-word;
+}
+
+.hotkey-msg[data-tone="danger"] {
+  color: var(--danger);
+}
+
+.hotkey-msg[data-tone="warn"] {
+  color: var(--warning);
+}
+
+.proxy-seg {
+  flex-shrink: 0;
+}
+
+.proxy-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.proxy-status {
+  font-size: 11.5px;
+  color: var(--text-2);
+  word-break: break-word;
+}
+
+.proxy-status[data-ok] {
+  color: var(--success);
+}
+
+.proxy-pass-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.update-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--stroke);
+}
+
+.update-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.update-result {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-layer-2);
+  border: 1px solid var(--stroke);
+}
+
+.update-result[data-has-update] {
+  border-color: var(--accent);
+}
+
+.update-title {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.update-time {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.update-notes {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
