@@ -180,6 +180,8 @@ export async function enqueueDownload(args: {
   fileName: string;
   size: number;
   parentFid: string;
+  md5?: string | null;
+  sha1?: string | null;
 }): Promise<TransferTask> {
   return call<TransferTask>("enqueue_download", args);
 }
@@ -444,6 +446,8 @@ export async function privacyDownload(args: {
   fid: string;
   fileName: string;
   size: number;
+  md5?: string | null;
+  sha1?: string | null;
 }): Promise<TransferTask> {
   return call<TransferTask>("privacy_download", args);
 }

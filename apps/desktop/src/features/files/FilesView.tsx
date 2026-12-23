@@ -436,7 +436,7 @@ export default function FilesView({
         if (item.dir) {
           await enqueueDownloadFolder(item.fid, item.file_name, fid);
         } else {
-          await enqueueDownload({ fid: item.fid, fileName: item.file_name, size: item.size, parentFid: fid });
+          await enqueueDownload({ fid: item.fid, fileName: item.file_name, size: item.size, parentFid: fid, md5: item.md5, sha1: item.sha1 });
         }
         ok += 1;
       }

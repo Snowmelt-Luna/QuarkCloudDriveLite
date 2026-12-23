@@ -109,7 +109,7 @@
 - Windows 绿色便携版压缩包附带 `.sha256` 校验值；下载后可自行核对：
 
 ```powershell
-Get-FileHash .\QuarkCloudDriveLite_1.0.0_windows-x64_portable.zip -Algorithm SHA256
+Get-FileHash .\QuarkCloudDriveLite_1.1.0_windows-x64_portable.zip -Algorithm SHA256
 ```
 
 - 当前安装包**未做代码签名**。请只从本项目 GitHub Releases 页面下载，不要使用来源不明的二次打包版本。

@@ -14,9 +14,11 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use futures_util::StreamExt;
+use md5::{Digest, Md5};
 use quark_protocol::{ProtocolError, QuarkClient, UploadPrepared};
 use quark_store::{Store, TransferKind, TransferState, TransferTask};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use sha1::Sha1;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::{broadcast, Mutex};
 use tokio_util::sync::CancellationToken;
@@ -139,6 +141,8 @@ impl TransferEngine {
     // ---------- 入队 ----------
 
     /// 入队一个下载任务并开始执行，返回已落库的任务。
+    /// `expected_md5` / `expected_sha1` 为云端条目提供的校验值，下载完成后流式核验。
+    #[allow(clippy::too_many_arguments)]
     pub async fn enqueue_download(
         self: &Arc<Self>,
         fid: &str,
@@ -146,10 +150,12 @@ impl TransferEngine {
         size: u64,
         parent_fid: &str,
         dest_dir: &Path,
+        expected_md5: Option<&str>,
+        expected_sha1: Option<&str>,
     ) -> Result<TransferTask> {
         let safe_name = sanitize_file_name(file_name);
         let dest = dest_dir.join(&safe_name);
-        let task = TransferTask::new(
+        let mut task = TransferTask::new(
             TransferKind::Download,
             Some(fid.to_string()),
             &safe_name,
@@ -157,6 +163,12 @@ impl TransferEngine {
             parent_fid,
             size,
         );
+        let md5 = expected_md5.map(str::trim).filter(|s| !s.is_empty());
+        let sha1 = expected_sha1.map(str::trim).filter(|s| !s.is_empty());
+        if md5.is_some() || sha1.is_some() {
+            let extra = serde_json::json!({ "md5": md5, "sha1": sha1 }).to_string();
+            task.extra = Some(extra.clone());
+        }
         self.store.insert_task(&task)?;
         self.emit(TransferEvent::StateChanged {
             task_id: task.id.clone(),
@@ -410,6 +422,7 @@ impl TransferEngine {
             offset = 0;
         }
         if total > 0 && offset == total {
+            self.verify_download(task, &dest).await?;
             self.store.update_task_progress(&task.id, offset, total)?;
             self.emit(TransferEvent::Progress {
                 task_id: task.id.clone(),
@@ -422,9 +435,10 @@ impl TransferEngine {
         // 大文件且本地无历史分片：走多连接 Range 并行下载（M3 增强）
         let cfg = self.settings();
         if offset == 0 && total >= PARALLEL_MIN_SIZE && cfg.connections > 1 {
-            return self
-                .run_download_parallel(task, &fid, total, &dest, cfg.connections, &token)
-                .await;
+            self.run_download_parallel(task, &fid, total, &dest, cfg.connections, &token)
+                .await?;
+            self.verify_download(task, &dest).await?;
+            return Ok(());
         }
 
         let max_attempts = self.max_retries.max(1);
@@ -503,9 +517,67 @@ impl TransferEngine {
             if total == 0 {
                 self.store.update_task_progress(&task.id, final_len, final_len)?;
             }
+            self.verify_download(task, &dest).await?;
             return Ok(());
         }
         Err(CoreError::InvalidArgument("下载重试次数耗尽".to_string()))
+    }
+
+    /// 若任务带有云端 MD5/SHA1，则对最终文件流式计算并比对；
+    /// 不一致时删除坏文件并返回 `ChecksumMismatch`，避免静默产出损坏内容。
+    async fn verify_download(&self, task: &TransferTask, path: &Path) -> Result<()> {
+        #[derive(Deserialize, Default)]
+        struct Expected {
+            md5: Option<String>,
+            sha1: Option<String>,
+        }
+        let expected: Expected = task
+            .extra
+            .as_deref()
+            .and_then(|s| serde_json::from_str(s).ok())
+            .unwrap_or_default();
+        let want_md5 = expected.md5.map(|s| s.to_ascii_lowercase()).filter(|s| !s.is_empty());
+        let want_sha1 = expected
+            .sha1
+            .map(|s| s.to_ascii_lowercase())
+            .filter(|s| !s.is_empty());
+        if want_md5.is_none() && want_sha1.is_none() {
+            return Ok(());
+        }
+
+        let mut file = tokio::fs::File::open(path).await?;
+        let mut md5 = Md5::new();
+        let mut sha1 = Sha1::new();
+        let mut buf = [0u8; 64 * 1024];
+        loop {
+            let n = file.read(&mut buf).await?;
+            if n == 0 {
+                break;
+            }
+            md5.update(&buf[..n]);
+            sha1.update(&buf[..n]);
+        }
+        let got_md5 = hex::encode(md5.finalize());
+        let got_sha1 = hex::encode(sha1.finalize());
+        let mismatch = want_sha1
+            .as_ref()
+            .map(|w| ("SHA1", w.clone(), got_sha1.clone()))
+            .filter(|(_, w, g)| w != g)
+            .or_else(|| {
+                want_md5
+                    .as_ref()
+                    .map(|w| ("MD5", w.clone(), got_md5.clone()))
+                    .filter(|(_, w, g)| w != g)
+            });
+        if let Some((algo, expected, actual)) = mismatch {
+            let _ = tokio::fs::remove_file(path).await;
+            return Err(CoreError::ChecksumMismatch {
+                algo,
+                expected,
+                actual,
+            });
+        }
+        Ok(())
     }
 
     /// 全局限速：每次读取到 `n` 字节后按限速睡眠对应时长（0 表示不限速）。

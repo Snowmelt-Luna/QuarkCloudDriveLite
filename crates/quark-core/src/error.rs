@@ -25,6 +25,13 @@ pub enum CoreError {
 
     #[error("文件完整性校验失败: 期望 {expected} 字节，实际 {actual} 字节")]
     SizeMismatch { expected: u64, actual: u64 },
+
+    #[error("文件完整性校验失败: {algo} 期望 {expected}，实际 {actual}")]
+    ChecksumMismatch {
+        algo: &'static str,
+        expected: String,
+        actual: String,
+    },
 }
 
 pub type Result<T, E = CoreError> = std::result::Result<T, E>;

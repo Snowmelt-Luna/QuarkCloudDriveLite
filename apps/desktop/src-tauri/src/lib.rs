@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use base64::Engine as _;
 use futures_util::StreamExt;
@@ -20,6 +20,32 @@ use tauri::{Emitter, Manager, State};
 use tokio::sync::broadcast;
 
 /// 扫码登录二维码内容模板（夸克 App 扫码页）
+/// 全局 AppHandle，用于命令层向前端推送会话失效事件。
+static APP_HANDLE: OnceLock<tauri::AppHandle> = OnceLock::new();
+
+/// 统一错误映射：协议层识别到登录态失效时，推送 `auth-expired` 事件并给出明确提示。
+fn api_err(err: impl std::fmt::Display) -> String {
+    let msg = err.to_string();
+    if msg.contains("AUTH_EXPIRED") {
+        if let Some(app) = APP_HANDLE.get() {
+            let _ = app.emit("auth-expired", ());
+        }
+        return "登录态已失效，请重新登录".to_string();
+    }
+    msg
+}
+
+/// 向任务附加隐私标记，同时保留下载校验所需的 md5/sha1 字段。
+fn privacy_extra(extra: Option<&str>) -> String {
+    let mut v: serde_json::Value = extra
+        .and_then(|e| serde_json::from_str(e).ok())
+        .unwrap_or_else(|| json!({}));
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("privacy".to_string(), json!(true));
+    }
+    v.to_string()
+}
+
 const QR_URL_TEMPLATE: &str = "https://su.quark.cn/4_eMHBJ?token={token}&client_id=532&ssb=weblogin&uc_param_str=&uc_biz_str=S:custom|OPT:SAREA@0|OPT:IMMERSIVE@1|OPT:BACK_BTN_STYLE@0";
 
 #[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
@@ -58,7 +84,7 @@ fn normalize_cookie(raw: &str) -> String {
 }
 
 async fn fetch_account_snapshot(client: &QuarkClient) -> Result<AccountSnapshot, String> {
-    let member = client.member().await.map_err(|e| e.to_string())?;
+    let member = client.member().await.map_err(api_err)?;
     let account = client.account_info().await.unwrap_or_default();
     Ok(AccountSnapshot {
         nickname: if account.nickname.is_empty() {
@@ -170,7 +196,7 @@ async fn auth_status(state: State<'_, AppState>) -> Result<Option<AccountSnapsho
     let stored = state
         .credentials
         .load(SESSION_COOKIE_KEY)
-        .map_err(|e| e.to_string())?;
+        .map_err(api_err)?;
     let Some((cookie, _backend)) = stored else {
         return Ok(None);
     };
@@ -180,6 +206,11 @@ async fn auth_status(state: State<'_, AppState>) -> Result<Option<AccountSnapsho
     state.client.set_cookie_raw(&cookie);
     match fetch_account_snapshot(&state.client).await {
         Ok(snap) => {
+            // 轮换后的 __puus 写回凭据，避免重启后会话链断裂
+            let fresh = state.client.cookie_string();
+            if !fresh.is_empty() && fresh != cookie {
+                let _ = state.credentials.save(SESSION_COOKIE_KEY, &fresh);
+            }
             *state.account.write().unwrap() = Some(snap.clone());
             let engine = state.engine.clone();
             tauri::async_runtime::spawn(async move {
@@ -240,8 +271,8 @@ struct QrStart {
 
 #[tauri::command]
 async fn qr_login_start(_state: State<'_, AppState>) -> Result<QrStart, String> {
-    let tmp = QuarkClient::from_cookie(None).map_err(|e| e.to_string())?;
-    let token = tmp.qr_token().await.map_err(|e| e.to_string())?;
+    let tmp = QuarkClient::from_cookie(None).map_err(api_err)?;
+    let token = tmp.qr_token().await.map_err(api_err)?;
     let url = QR_URL_TEMPLATE.replace("{token}", &token);
     Ok(QrStart { token, url })
 }
@@ -254,7 +285,7 @@ struct QrPollDto {
 
 #[tauri::command]
 async fn qr_login_poll(state: State<'_, AppState>, token: String) -> Result<QrPollDto, String> {
-    match state.client.qr_poll(&token).await.map_err(|e| e.to_string())? {
+    match state.client.qr_poll(&token).await.map_err(api_err)? {
         QrPoll::Waiting => Ok(QrPollDto {
             status: "waiting".into(),
             ticket: None,
@@ -307,6 +338,14 @@ async fn refresh_account(state: State<'_, AppState>) -> Result<AccountSnapshot, 
         return Err("尚未登录".to_string());
     }
     let snap = fetch_account_snapshot(&state.client).await?;
+    let fresh = state.client.cookie_string();
+    if !fresh.is_empty() {
+        if let Ok(Some((old, _))) = state.credentials.load(SESSION_COOKIE_KEY) {
+            if fresh != old {
+                let _ = state.credentials.save(SESSION_COOKIE_KEY, &fresh);
+            }
+        }
+    }
     *state.account.write().unwrap() = Some(snap.clone());
     Ok(snap)
 }
@@ -316,7 +355,7 @@ fn logout(state: State<'_, AppState>) -> Result<(), String> {
     state
         .credentials
         .delete(SESSION_COOKIE_KEY)
-        .map_err(|e| e.to_string())?;
+        .map_err(api_err)?;
     state.client.set_cookie_raw("");
     *state.account.write().unwrap() = None;
     Ok(())
@@ -421,7 +460,7 @@ async fn list_files(
         .client
         .list_dir(&fid, page.unwrap_or(1), size.unwrap_or(100))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 #[tauri::command]
@@ -437,7 +476,7 @@ async fn create_folder(
         .client
         .create_folder(&parent_fid, name.trim())
         .await
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 #[tauri::command]
@@ -449,7 +488,7 @@ async fn rename_file(state: State<'_, AppState>, fid: String, name: String) -> R
         .client
         .rename(&fid, name.trim())
         .await
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 #[tauri::command]
@@ -462,7 +501,7 @@ async fn delete_files(state: State<'_, AppState>, fids: Vec<String>) -> Result<(
         .delete(&fids)
         .await
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 /// 全盘搜索：跨目录按关键词检索文件与文件夹。
@@ -481,7 +520,7 @@ async fn search_files(
         .client
         .search_files(keyword, page.unwrap_or(1), size.unwrap_or(50))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 /// 移动文件/文件夹到目标目录。
@@ -502,7 +541,7 @@ async fn move_files(
         .move_files(&fids, &to_fid)
         .await
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 /// 复制文件/文件夹到目标目录。
@@ -520,7 +559,7 @@ async fn copy_files(
         .copy_files(&fids, &to_fid)
         .await
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 // ---------- 回收站 ----------
@@ -535,7 +574,7 @@ async fn list_recycle(
         .client
         .list_recycle(page.unwrap_or(1), size.unwrap_or(100))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 /// 从回收站恢复条目（按 record_id）。
@@ -551,7 +590,7 @@ async fn restore_recycle(
         .client
         .recycle_restore(&record_ids)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 /// 从回收站彻底删除条目（不可恢复）。
@@ -567,7 +606,7 @@ async fn delete_recycle(
         .client
         .recycle_remove(&record_ids)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 /// 清空回收站：分页取全部 record_id 后分批彻底删除，返回删除数量。
@@ -579,7 +618,7 @@ async fn empty_recycle(state: State<'_, AppState>) -> Result<usize, String> {
             .client
             .list_recycle(1, 100)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(api_err)?;
         let ids: Vec<String> = page
             .items
             .into_iter()
@@ -603,7 +642,7 @@ async fn empty_recycle(state: State<'_, AppState>) -> Result<usize, String> {
             .client
             .recycle_remove(chunk)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(api_err)?;
         removed += chunk.len();
     }
     Ok(removed)
@@ -618,13 +657,23 @@ async fn enqueue_download(
     file_name: String,
     size: u64,
     parent_fid: String,
+    md5: Option<String>,
+    sha1: Option<String>,
 ) -> Result<TransferTask, String> {
     let dest_dir = default_download_dir(&state);
     state
         .engine
-        .enqueue_download(&fid, &file_name, size, &parent_fid, &dest_dir)
+        .enqueue_download(
+            &fid,
+            &file_name,
+            size,
+            &parent_fid,
+            &dest_dir,
+            md5.as_deref(),
+            sha1.as_deref(),
+        )
         .await
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 #[tauri::command]
@@ -638,7 +687,7 @@ async fn enqueue_upload(
         .engine
         .enqueue_upload(src, &parent_fid, None)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 /// 在远端目录下查找同名子目录，不存在则创建（用于文件夹上传）。
@@ -651,7 +700,7 @@ async fn ensure_remote_child_folder(
         let lp = client
             .list_dir(parent_fid, page, 100)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(api_err)?;
         if let Some(it) = lp
             .items
             .iter()
@@ -666,7 +715,7 @@ async fn ensure_remote_child_folder(
     client
         .create_folder(parent_fid, name)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 /// 递归上传一个本地文件或目录：目录会先在远端建同名文件夹，再逐层上传其中文件。
@@ -684,7 +733,7 @@ async fn upload_local_path(
             .engine
             .enqueue_upload(path, parent_fid, None)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(api_err)?;
         return Ok(1);
     }
     if !meta.is_dir() {
@@ -705,7 +754,7 @@ async fn upload_local_path(
         let mut rd = tokio::fs::read_dir(&dir)
             .await
             .map_err(|e| format!("读取目录失败 {}：{e}", dir.display()))?;
-        while let Some(entry) = rd.next_entry().await.map_err(|e| e.to_string())? {
+        while let Some(entry) = rd.next_entry().await.map_err(api_err)? {
             let Ok(ft) = entry.file_type().await else {
                 continue;
             };
@@ -790,7 +839,7 @@ async fn enqueue_download_folder(
                 .client
                 .list_dir(&dir_fid, page, 100)
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(api_err)?;
             let len = lp.items.len();
             for it in &lp.items {
                 let safe = sanitize_file_name(&it.file_name);
@@ -799,7 +848,7 @@ async fn enqueue_download_folder(
                 } else {
                     state
                         .engine
-                        .enqueue_download(&it.fid, &safe, it.size, &dir_fid, &dest)
+                        .enqueue_download(&it.fid, &safe, it.size, &dir_fid, &dest, it.md5.as_deref(), it.sha1.as_deref())
                         .await
                         .map_err(|e| format!("入队 {} 失败：{e}", it.file_name))?;
                     count += 1;
@@ -820,7 +869,7 @@ async fn enqueue_download_folder(
 
 #[tauri::command]
 fn list_tasks(state: State<'_, AppState>) -> Result<Vec<TransferTask>, String> {
-    state.store.list_tasks().map_err(|e| e.to_string())
+    state.store.list_tasks().map_err(api_err)
 }
 
 #[tauri::command]
@@ -829,7 +878,7 @@ async fn pause_task(state: State<'_, AppState>, task_id: String) -> Result<(), S
         .engine
         .pause_task(&task_id)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 #[tauri::command]
@@ -838,7 +887,7 @@ async fn resume_task(state: State<'_, AppState>, task_id: String) -> Result<(), 
         .engine
         .resume_task(&task_id)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 #[tauri::command]
@@ -847,21 +896,21 @@ async fn cancel_task(state: State<'_, AppState>, task_id: String) -> Result<(), 
         .engine
         .cancel_task(&task_id)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 #[tauri::command]
 fn delete_task(state: State<'_, AppState>, task_id: String) -> Result<bool, String> {
-    state.store.delete_task(&task_id).map_err(|e| e.to_string())
+    state.store.delete_task(&task_id).map_err(api_err)
 }
 
 #[tauri::command]
 fn clear_finished_tasks(state: State<'_, AppState>) -> Result<usize, String> {
-    let tasks = state.store.list_tasks().map_err(|e| e.to_string())?;
+    let tasks = state.store.list_tasks().map_err(api_err)?;
     let mut removed = 0usize;
     for task in tasks {
         if matches!(task.state, TransferState::Done | TransferState::Cancelled) {
-            if state.store.delete_task(&task.id).map_err(|e| e.to_string())? {
+            if state.store.delete_task(&task.id).map_err(api_err)? {
                 removed += 1;
             }
         }
@@ -872,13 +921,13 @@ fn clear_finished_tasks(state: State<'_, AppState>) -> Result<usize, String> {
 /// 暂停所有正在运行 / 排队中的任务。
 #[tauri::command]
 async fn pause_all_tasks(state: State<'_, AppState>) -> Result<usize, String> {
-    state.engine.pause_all().await.map_err(|e| e.to_string())
+    state.engine.pause_all().await.map_err(api_err)
 }
 
 /// 恢复所有暂停 / 失败 / 取消的任务（按并发上限排队执行）。
 #[tauri::command]
 async fn resume_all_tasks(state: State<'_, AppState>) -> Result<usize, String> {
-    state.engine.resume_all().await.map_err(|e| e.to_string())
+    state.engine.resume_all().await.map_err(api_err)
 }
 
 /// 重试所有失败任务（不影响手动暂停的任务）。
@@ -887,7 +936,7 @@ async fn retry_failed_tasks(state: State<'_, AppState>) -> Result<usize, String>
     let failed = state
         .store
         .tasks_in_states(&[TransferState::Failed])
-        .map_err(|e| e.to_string())?;
+        .map_err(api_err)?;
     let mut n = 0usize;
     for task in failed {
         if state.engine.resume_task(&task.id).await.is_ok() {
@@ -899,12 +948,12 @@ async fn retry_failed_tasks(state: State<'_, AppState>) -> Result<usize, String>
 
 #[tauri::command]
 fn list_sync_pairs(state: State<'_, AppState>) -> Result<Vec<SyncPair>, String> {
-    state.store.list_sync_pairs().map_err(|e| e.to_string())
+    state.store.list_sync_pairs().map_err(api_err)
 }
 
 #[tauri::command]
 fn get_setting(state: State<'_, AppState>, key: String) -> Result<Option<String>, String> {
-    state.store.get_setting(&key).map_err(|e| e.to_string())
+    state.store.get_setting(&key).map_err(api_err)
 }
 
 #[tauri::command]
@@ -912,7 +961,7 @@ fn set_setting(state: State<'_, AppState>, key: String, value: String) -> Result
     state
         .store
         .set_setting(&key, &value)
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 // ---------- 在线预览（M5） ----------
@@ -970,14 +1019,14 @@ async fn preview_blob(
         .client
         .download_info(&fid)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(api_err)?;
     let total_size = entry.size;
     let mime = guess_mime(&entry.file_name);
     let resp = state
         .client
         .fetch_download(&entry, None)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(api_err)?;
     let mut stream = resp.bytes_stream();
     let mut buf: Vec<u8> = Vec::new();
     let mut truncated = false;
@@ -1069,7 +1118,7 @@ async fn resolve_remote_dir(client: &QuarkClient, path: &str) -> Result<String, 
             let lp = client
                 .list_dir(&fid, page, 100)
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(api_err)?;
             if let Some(it) = lp
                 .items
                 .iter()
@@ -1087,7 +1136,7 @@ async fn resolve_remote_dir(client: &QuarkClient, path: &str) -> Result<String, 
             None => client
                 .create_folder(&fid, seg)
                 .await
-                .map_err(|e| e.to_string())?,
+                .map_err(api_err)?,
         };
     }
     Ok(fid)
@@ -1122,7 +1171,7 @@ async fn run_sync_pair(
 
     // 1. 本地快照（仅当前目录一层）
     let mut local_map = std::collections::BTreeMap::new();
-    let rd = std::fs::read_dir(&local_dir).map_err(|e| e.to_string())?;
+    let rd = std::fs::read_dir(&local_dir).map_err(api_err)?;
     for entry in rd.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         if !is_safe_entry_name(&name) || name.ends_with(".qdrpart") {
@@ -1158,7 +1207,7 @@ async fn run_sync_pair(
         let lp = client
             .list_dir(&pair.remote_fid, page, 100)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(api_err)?;
         let len = lp.items.len();
         remote_items.extend(lp.items);
         if len < 100 || (page as u64) * 100 >= lp.total {
@@ -1205,7 +1254,7 @@ async fn run_sync_pair(
                     continue;
                 };
                 match engine
-                    .enqueue_download(&item.fid, &name, item.size, &pair.remote_fid, &local_dir)
+                    .enqueue_download(&item.fid, &name, item.size, &pair.remote_fid, &local_dir, item.md5.as_deref(), item.sha1.as_deref())
                     .await
                 {
                     Ok(task) => match wait_task_terminal(store, &task.id, 300).await {
@@ -1230,6 +1279,8 @@ async fn run_sync_pair(
                         item.size,
                         &pair.remote_fid,
                         &local_dir,
+                        item.md5.as_deref(),
+                        item.sha1.as_deref(),
                     )
                     .await
                 {
@@ -1268,7 +1319,7 @@ async fn create_sync_pair(
     if !local.is_dir() {
         return Err(format!("本地目录不存在或不可访问：{}", local.display()));
     }
-    let local = std::fs::canonicalize(&local).map_err(|e| e.to_string())?;
+    let local = std::fs::canonicalize(&local).map_err(api_err)?;
     let remote_path = {
         let p = remote_path.trim().trim_end_matches('/').to_string();
         if p.is_empty() || p == "/" {
@@ -1290,13 +1341,13 @@ async fn create_sync_pair(
         created_at: unix_ms() / 1000,
         last_sync_at: None,
     };
-    state.store.upsert_sync_pair(&pair).map_err(|e| e.to_string())?;
+    state.store.upsert_sync_pair(&pair).map_err(api_err)?;
     Ok(pair)
 }
 
 #[tauri::command]
 fn delete_sync_pair(state: State<'_, AppState>, id: String) -> Result<bool, String> {
-    state.store.delete_sync_pair(&id).map_err(|e| e.to_string())
+    state.store.delete_sync_pair(&id).map_err(api_err)
 }
 
 #[tauri::command]
@@ -1304,12 +1355,12 @@ async fn run_sync(state: State<'_, AppState>, id: String) -> Result<SyncReport, 
     let pair = state
         .store
         .list_sync_pairs()
-        .map_err(|e| e.to_string())?
+        .map_err(api_err)?
         .into_iter()
         .find(|p| p.id == id)
         .ok_or_else(|| "同步对不存在".to_string())?;
     // 校验会话有效，避免在未登录状态给出"远程无文件"的错误结论
-    let _ = state.client.member().await.map_err(|e| e.to_string())?;
+    let _ = state.client.member().await.map_err(api_err)?;
     run_sync_pair(&state.store, &state.client, &state.engine, &pair).await
 }
 
@@ -1353,7 +1404,7 @@ async fn share_parse(
         .client
         .share_parse(&pwd_id, code)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 #[tauri::command]
@@ -1372,7 +1423,7 @@ async fn share_save(
         .client
         .share_save(&pwd_id, &stoken, &fids, &target)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1402,7 +1453,7 @@ async fn share_create(
         .client
         .share_create(&args.fids, &title, args.expire_days, args.passcode.trim())
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(api_err)?;
     if created.share_id.is_empty() {
         return Err("服务端未返回分享 ID".to_string());
     }
@@ -1420,13 +1471,13 @@ async fn share_create(
         expire_days: args.expire_days,
         created_at: unix_ms() / 1000,
     };
-    state.store.upsert_share(&rec).map_err(|e| e.to_string())?;
+    state.store.upsert_share(&rec).map_err(api_err)?;
     Ok(rec)
 }
 
 #[tauri::command]
 fn list_shares(state: State<'_, AppState>) -> Result<Vec<ShareRecord>, String> {
-    state.store.list_shares().map_err(|e| e.to_string())
+    state.store.list_shares().map_err(api_err)
 }
 
 #[tauri::command]
@@ -1439,7 +1490,7 @@ async fn delete_share(state: State<'_, AppState>, share_id: String) -> Result<()
     state
         .store
         .delete_share(&share_id)
-        .map_err(|e| e.to_string())?;
+        .map_err(api_err)?;
     Ok(())
 }
 
@@ -1522,11 +1573,11 @@ async fn privacy_setup(
     state
         .store
         .set_setting("privacy_pw_hash", &hash)
-        .map_err(|e| e.to_string())?;
+        .map_err(api_err)?;
     state
         .store
         .set_setting("privacy_folder_fid", &folder_fid)
-        .map_err(|e| e.to_string())?;
+        .map_err(api_err)?;
     state.privacy_unlocked.store(true, Ordering::SeqCst);
     Ok(privacy_status_of(&state))
 }
@@ -1536,7 +1587,7 @@ fn privacy_unlock(state: State<'_, AppState>, password: String) -> Result<Privac
     let hash = state
         .store
         .get_setting("privacy_pw_hash")
-        .map_err(|e| e.to_string())?
+        .map_err(api_err)?
         .unwrap_or_default();
     if hash.is_empty() {
         return Err("隐私空间尚未初始化".to_string());
@@ -1597,7 +1648,7 @@ async fn privacy_list(
         .client
         .list_dir(&fid, page.unwrap_or(1), size.unwrap_or(100))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(api_err)
 }
 
 #[tauri::command]
@@ -1607,7 +1658,7 @@ async fn privacy_upload(state: State<'_, AppState>, path: String) -> Result<Tran
         .engine
         .enqueue_upload(Path::new(&path), &fid, None)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(api_err)?;
     let _ = state.store.update_task_extra(&task.id, Some("{\"privacy\":true}"));
     Ok(task)
 }
@@ -1618,15 +1669,26 @@ async fn privacy_download(
     fid: String,
     file_name: String,
     size: u64,
+    md5: Option<String>,
+    sha1: Option<String>,
 ) -> Result<TransferTask, String> {
     let folder = privacy_require_unlocked(&state).await?;
     let dest_dir = default_download_dir(&state).join("隐私空间");
     let task = state
         .engine
-        .enqueue_download(&fid, &file_name, size, &folder, &dest_dir)
+        .enqueue_download(
+            &fid,
+            &file_name,
+            size,
+            &folder,
+            &dest_dir,
+            md5.as_deref(),
+            sha1.as_deref(),
+        )
         .await
-        .map_err(|e| e.to_string())?;
-    let _ = state.store.update_task_extra(&task.id, Some("{\"privacy\":true}"));
+        .map_err(api_err)?;
+    let merged = privacy_extra(task.extra.as_deref());
+    let _ = state.store.update_task_extra(&task.id, Some(&merged));
     Ok(task)
 }
 
@@ -1635,6 +1697,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            let _ = APP_HANDLE.set(app.handle().clone());
             let (data_dir, portable) = resolve_data_dir(app.handle());
             std::fs::create_dir_all(&data_dir)?;
             migrate_legacy_data(app.handle(), &data_dir);

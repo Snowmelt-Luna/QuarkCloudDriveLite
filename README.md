@@ -4,7 +4,7 @@
 
 <div align="center">
 
-[![Version](https://img.shields.io/badge/version-v1.0.0-8B6DF2?style=flat-square)](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/releases)
+[![Version](https://img.shields.io/badge/version-v1.1.0-8B6DF2?style=flat-square)](https://github.com/Snowmelt-Luna/QuarkCloudDriveLite/releases)
 [![License](https://img.shields.io/badge/license-MIT-2F9E6E?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4C566A?style=flat-square)](#下载安装)
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app)
@@ -74,7 +74,7 @@
 | 📁 | **文件管理** | 详细信息 / 列表 / 平铺三种视图，文件夹置顶与中文拼音排序；新建文件夹、重命名、删除、移动、复制到任意目录；查看属性（大小、时间、MD5 等） |
 | 🔍 | **全盘搜索** | 搜索框一键在「当前目录筛选」与「全盘搜索」间切换，跨目录找文件，按类型筛选、滚动加载更多 |
 | ⬆️ | **上传** | 选择文件或整个文件夹上传（自动在网盘里建好目录结构）；相同内容秒传；分片上传可重试；同名文件不覆盖，自动生成 `名称(1)` |
-| ⬇️ | **下载** | 单文件、批量文件、整个文件夹下载；大文件自动 3 连接并行；断点续传、直链过期自动换链；完成后可一键「打开文件」或「在文件夹中显示」 |
+| ⬇️ | **下载** | 单文件、批量文件、整个文件夹下载；大文件自动 3 连接并行；断点续传、直链过期自动换链、MD5/SHA1 完整性校验；完成后可一键「打开文件」或「在文件夹中显示」 |
 | 🚀 | **传输中心** | 任务队列（同时运行 1–8 个任务）、全局限速、实时速度与剩余时间；全部暂停 / 恢复 / 重试失败 / 清除已完成；关掉应用再打开自动续传 |
 | 🗑️ | **回收站** | 删除先进入回收站，可多选恢复原位置、彻底删除或一键清空 |
 | 🖼️ | **在线预览** | 图片、视频、音频、PDF、文本 / Markdown / 代码直接看（≤12 MB）；侧边预览窗格不打断浏览 |
@@ -174,6 +174,14 @@ Windows 10 / 11（x64）、macOS（Apple Silicon 与 Intel）、常见 x64 Linux
 - **边界**：这是非官方第三方客户端，不绕过会员、限速、付费能力与人机校验；请只操作自己的账号并保留本地备份。
 
 完整说明见 **[数据与安全说明](docs/SECURITY.md)**。
+
+---
+
+## v1.1.0 更新
+
+- **登录态失效可自恢复**：协议层统一识别 HTTP 401 / 业务码 31001，后端主动推送过期事件，前端弹出「登录已过期」引导重新登录；本地任务、设置与同步对完整保留。轮换后的 `__puus` 会自动写回系统钥匙串，减少重复登录。
+- **下载完整性校验**：云端文件带 MD5 / SHA1 时，下载完成后流式核验；校验不通过会删除损坏文件并在任务中给出明确原因（单连接、并行下载与断点续传均适用）。
+- **设计系统规范化**：补齐 raw → semantic → component 三层令牌；修正浅色辅助文字（3.15:1 → 5.04:1）与深色主按钮（3.77:1 → 5.12:1）对比度，达到 WCAG AA；字重收敛到 400 / 500；去除装饰性渐变。
 
 ---
 

@@ -85,7 +85,7 @@
 
 .ts-item b {
   margin-left: 1px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text);
 }
 
@@ -313,7 +313,7 @@
 
 .share-card-title {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .share-card-sub {
@@ -411,7 +411,7 @@
 
 .save-parsed-title {
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .save-parsed-hint {
@@ -522,7 +522,7 @@
 
 .strategy-title {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .strategy-desc {
@@ -596,7 +596,7 @@
 
 .sync-card-name {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .sync-card-freq {
@@ -720,7 +720,7 @@
 .privacy-locked h2 {
   margin: 0;
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .privacy-locked-desc {
@@ -776,7 +776,7 @@
 
 .privacy-head-title {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .privacy-head-sub {
@@ -819,7 +819,7 @@
 
 .privacy-rule-no {
   flex-shrink: 0;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--accent-text);
 }
 
@@ -936,7 +936,7 @@
 .shortcuts-title {
   margin-bottom: 8px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .shortcuts-grid {
@@ -984,7 +984,7 @@
 .security-card-title {
   margin-bottom: 4px;
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .security-card-desc {
@@ -1006,16 +1006,16 @@
   width: 42px;
   height: 42px;
   border-radius: var(--radius-pill);
-  background: linear-gradient(135deg, var(--accent), #b39dfb);
-  color: #fff;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 500;
   flex-shrink: 0;
 }
 
 .account-name {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .account-cap {

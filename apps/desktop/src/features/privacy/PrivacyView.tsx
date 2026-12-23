@@ -133,7 +133,7 @@ export default function PrivacyView({ tab, active, notify, setCommands, setStatu
 
   const download = async (item: QuarkFileItem) => {
     try {
-      await privacyDownload({ fid: item.fid, fileName: item.file_name, size: item.size });
+      await privacyDownload({ fid: item.fid, fileName: item.file_name, size: item.size, md5: item.md5, sha1: item.sha1 });
       notify(`已加入隐私下载：${item.file_name}`);
     } catch (e) {
       notify(`下载失败：${String(e)}`);

@@ -90,9 +90,9 @@ async fn business_api_requires_login() {
     let anonymous = client_for(&server, None);
     let err = anonymous.member().await.unwrap_err();
     match err {
-        quark_protocol::ProtocolError::Api { status, code, .. } => {
-            assert_eq!(status, 401);
+        quark_protocol::ProtocolError::Unauthorized { code, .. } => {
             assert_eq!(code, 31001);
+            assert!(err.is_auth_expired());
         }
         other => panic!("应返回鉴权错误: {other:?}"),
     }
@@ -152,7 +152,7 @@ async fn upload_roundtrip_and_download_resume() {
     // 下载到新目录
     let download_dir = dir.path().join("out");
     let dl = engine
-        .enqueue_download(&remote_fid, "报告.bin", 50, "0", &download_dir)
+        .enqueue_download(&remote_fid, "报告.bin", 50, "0", &download_dir, None, None)
         .await
         .unwrap();
     let dl_state = wait_terminal(&store, &dl.id).await;
@@ -170,7 +170,7 @@ async fn upload_roundtrip_and_download_resume() {
     let resume_path = resume_dir.join("报告.bin");
     std::fs::write(&resume_path, &content[..20]).unwrap();
     let dl2 = engine
-        .enqueue_download(&remote_fid, "报告.bin", 50, "0", &resume_dir)
+        .enqueue_download(&remote_fid, "报告.bin", 50, "0", &resume_dir, None, None)
         .await
         .unwrap();
     assert_eq!(wait_terminal(&store, &dl2.id).await, TransferState::Done);
@@ -234,7 +234,7 @@ async fn large_download_uses_multi_connection_ranges() {
     let fid = server.state.lock().unwrap().files.values().next().unwrap().fid.clone();
 
     let dl = engine
-        .enqueue_download(&fid, "big.bin", data.len() as u64, "0", &out_dir)
+        .enqueue_download(&fid, "big.bin", data.len() as u64, "0", &out_dir, None, None)
         .await
         .unwrap();
     assert_eq!(wait_terminal(&store, &dl.id).await, TransferState::Done);
@@ -304,4 +304,62 @@ async fn search_move_copy_and_recycle_contract() {
     client.recycle_remove(&[record_id]).await.unwrap();
     let page = client.list_recycle(1, 50).await.unwrap();
     assert_eq!(page.total, 0);
+}
+
+/// 下载完整性校验：正确 MD5/SHA1 通过；错误校验值使任务失败并清理坏文件。
+#[tokio::test]
+async fn download_checksum_verification() {
+    use md5::{Digest, Md5};
+    use sha1::Sha1;
+
+    let server = FakeServer::start().await.unwrap();
+    let client = Arc::new(client_for(&server, Some(TEST_COOKIE)));
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let engine = TransferEngine::new(client, store.clone());
+
+    let tmp = TempDir::new("checksum");
+    let src = tmp.path().join("源.bin");
+    let content = b"quark cloud drive lite checksum contract".to_vec();
+    std::fs::write(&src, &content).unwrap();
+    let up = engine.enqueue_upload(&src, "0", None).await.unwrap();
+    assert_eq!(wait_terminal(&store, &up.id).await, TransferState::Done);
+    let fid = server.state.lock().unwrap().files.values().next().unwrap().fid.clone();
+    let good_md5 = hex::encode(Md5::digest(&content));
+    let good_sha1 = hex::encode(Sha1::digest(&content));
+
+    let ok_dir = tmp.path().join("ok");
+    std::fs::create_dir_all(&ok_dir).unwrap();
+    let ok_task = engine
+        .enqueue_download(
+            &fid,
+            "源.bin",
+            content.len() as u64,
+            "0",
+            &ok_dir,
+            Some(&good_md5),
+            Some(&good_sha1),
+        )
+        .await
+        .unwrap();
+    assert_eq!(wait_terminal(&store, &ok_task.id).await, TransferState::Done);
+    assert_eq!(std::fs::read(ok_dir.join("源.bin")).unwrap(), content);
+
+    let bad_dir = tmp.path().join("bad");
+    std::fs::create_dir_all(&bad_dir).unwrap();
+    let bad_task = engine
+        .enqueue_download(
+            &fid,
+            "源.bin",
+            content.len() as u64,
+            "0",
+            &bad_dir,
+            Some(&good_md5),
+            Some("0000000000000000000000000000000000000000"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(wait_terminal(&store, &bad_task.id).await, TransferState::Failed);
+    let failed = store.get_task(&bad_task.id).unwrap().unwrap();
+    assert!(failed.error.unwrap_or_default().contains("SHA1"));
+    assert!(!bad_dir.join("源.bin").exists(), "校验失败应删除损坏文件");
 }

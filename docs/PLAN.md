@@ -95,6 +95,7 @@ QuarkCloudDriveLite/
 | M5 扩展功能 | 分享转存/创建、双向同步、隐私空间、在线预览 | 各功能验收清单逐项通过 |
 | M6 打磨发布 | 钥匙串接入、主题细化、错误提示、安装包/签名说明、风控调优 | 三端安装包构建通过 |
 | v1.0.0 正式版 | 去除演示数据、主题跟随系统、容量刷新、系统打开集成、文档与版本定稿 | 构建 / 测试 / 无头界面回归通过（2026-12-23） |
+| v1.1.0 可靠性与设计系统 | 会话失效统一识别与恢复、Cookie 轮换持久化、下载 MD5/SHA1 校验、三层设计令牌与对比度达标 | 26 个 Rust 测试 + 前端构建 + 界面回归通过（2026-12-23） |
 
 ## 5. 关键风险与对策
 
@@ -148,3 +149,11 @@ QuarkCloudDriveLite/
   - 版本号统一为 1.0.0（Cargo workspace / src-tauri / Tauri 配置 / 前端包）。
 - **清理**：本地测试用 Cookie 文件与验证临时文件已删除；该账号上的测试目录 / 文件已全部删除并彻底清理（回收站原有条目未动）。
 - **仍未校准**：`/share/*` 分享接口路径（社区归纳，未真账号二次验证）；隐私空间为本地独立密码 + 独立目录方案；三端 GitHub Actions 构建尚待远端首次运行。
+
+## 9. v1.1.0 交付记录（2026-12-23）
+
+- **协议层**：新增 `ProtocolError::Unauthorized` 与 `classify_api`，识别 HTTP 401 / code 31001 / "require login" 等登录态失效信号；UA 同步为 `QuarkCloudDriveLite/1.1`。
+- **核心层**：`TransferEngine::enqueue_download` 接收可选 MD5/SHA1（存于 `tasks.extra`），下载完成后流式计算并比对，不一致则删除坏文件并返回 `CoreError::ChecksumMismatch`；单连接、并行下载与断点续传三条路径均已覆盖。
+- **Tauri 命令层**：全局 `api_err` 识别 `AUTH_EXPIRED` 并 `emit("auth-expired")`；`auth_status` / `refresh_account` 成功后写回轮换 Cookie；下载相关命令透传校验值，隐私任务合并保留校验字段。
+- **前端**：监听 `auth-expired` 弹出「登录已过期」对话框；三层设计令牌与对比度达标（正文/辅助文字 ≥ 4.5:1），字重仅 400/500，移除装饰性渐变；下载接口透传校验值。
+- **验证**：`cargo test --workspace` 26 个通过（新增 `classifies_expired_session` 与 `download_checksum_verification`）；`src-tauri cargo check` 与 `npm run build` 通过。

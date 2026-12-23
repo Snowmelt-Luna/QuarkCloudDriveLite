@@ -56,7 +56,7 @@
 
 .search-banner-info b {
   color: var(--text);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .search-banner-actions {
@@ -382,7 +382,7 @@
   flex-shrink: 0;
   border-bottom: 1px solid var(--stroke);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-2);
 }
 
@@ -420,7 +420,7 @@
 
 .details-hero-name {
   font-size: 13.5px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.45;
   word-break: break-word;
 }

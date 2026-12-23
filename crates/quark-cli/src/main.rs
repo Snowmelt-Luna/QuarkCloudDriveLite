@@ -223,7 +223,7 @@ async fn main() -> Result<()> {
                 .map(|s| s.to_string_lossy().to_string())
                 .context("无效的 --output 路径")?;
             let task = engine
-                .enqueue_download(&fid, &file_name, 0, &parent, &dest_dir)
+                .enqueue_download(&fid, &file_name, 0, &parent, &dest_dir, None, None)
                 .await?;
             let finished = wait_done(&store, &task.id).await?;
             println!(

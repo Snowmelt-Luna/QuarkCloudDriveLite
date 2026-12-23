@@ -58,6 +58,7 @@ import StatusBar from "./shell/StatusBar";
 import TitleBar from "./shell/TitleBar";
 import type { CommandSet, StatusPayload } from "./shell/types";
 import { IconCloud, IconUpload } from "./ui/Icons";
+import { Modal } from "./ui/Dialog";
 
 const THEME_KEY = "qcl-theme-mode";
 const LEGACY_THEME_KEY = "qcl-theme";
@@ -366,8 +367,12 @@ export default function App() {
 
   // ---------- 通知 ----------
   const [notice, setNotice] = useState<string | null>(null);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const noticeTimer = useRef<number | null>(null);
   const notify = useCallback((msg: string) => {
+    if (msg.includes("AUTH_EXPIRED") || msg.includes("登录态已失效")) {
+      setSessionExpired(true);
+    }
     setNotice(msg);
     if (noticeTimer.current) window.clearTimeout(noticeTimer.current);
     noticeTimer.current = window.setTimeout(() => setNotice(null), 3600);
@@ -457,6 +462,29 @@ export default function App() {
       unlisten?.();
     };
   }, [authed, reloadTasks]);
+
+  // 后端识别到 401 / 31001 时主动推送，统一引导重新登录而不是逐条报错
+  useEffect(() => {
+    if (!isTauri) return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    (async () => {
+      try {
+        const { listen } = await import("@tauri-apps/api/event");
+        const ul = await listen<void>("auth-expired", () => {
+          if (!disposed) setSessionExpired(true);
+        });
+        if (disposed) ul();
+        else unlisten = ul;
+      } catch {
+        /* 事件监听失败时仍可通过 notify 兜底 */
+      }
+    })();
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
 
   const patchTask = (id: string, state: TransferState) => {
     setTasks((prev) =>
@@ -769,9 +797,21 @@ export default function App() {
     } catch (e) {
       notify(`退出登录失败：${String(e)}`);
     }
+    setSessionExpired(false);
     setTasks([]);
     setAuthed(false);
   }, [notify]);
+
+  const handleRelogin = useCallback(async () => {
+    try {
+      await logout();
+    } catch {
+      /* 凭据可能已不可读，忽略清理错误 */
+    }
+    setSessionExpired(false);
+    setTasks([]);
+    setAuthed(false);
+  }, []);
 
   // ---------- 渲染分支 ----------
   if (!isTauri) {
@@ -1089,6 +1129,27 @@ export default function App() {
       ) : null}
 
       {notice ? <Toast message={notice} /> : null}
+
+      <Modal
+        open={sessionExpired}
+        title="登录已过期"
+        onClose={() => setSessionExpired(false)}
+        width={400}
+        footer={
+          <>
+            <button type="button" className="btn" onClick={() => setSessionExpired(false)}>
+              稍后处理
+            </button>
+            <button type="button" className="btn primary" onClick={() => void handleRelogin()}>
+              重新登录
+            </button>
+          </>
+        }
+      >
+        <div className="confirm-text">
+          夸克账号的登录态已失效，请重新扫码或导入 Cookie。本地传输任务、设置与同步对会完整保留。
+        </div>
+      </Modal>
     </div>
   );
 }

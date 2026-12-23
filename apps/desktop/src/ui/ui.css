@@ -11,9 +11,9 @@
   height: 32px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--stroke-strong);
-  background: var(--bg-layer);
-  color: var(--text);
+  border: 1px solid var(--btn-border);
+  background: var(--btn-bg);
+  color: var(--btn-fg);
   font-size: 13px;
   line-height: 1;
   white-space: nowrap;
@@ -37,14 +37,14 @@
 }
 
 .btn.primary {
-  background: var(--accent);
+  background: var(--btn-primary-bg);
   border-color: transparent;
-  color: var(--accent-on);
+  color: var(--btn-primary-fg);
   font-weight: 500;
 }
 
 .btn.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--btn-primary-bg-hover);
 }
 
 .btn.primary:active:not(:disabled) {
@@ -52,9 +52,9 @@
 }
 
 .btn.danger {
-  background: var(--danger);
+  background: var(--btn-danger-bg);
   border-color: transparent;
-  color: #fff;
+  color: var(--btn-danger-fg);
   font-weight: 500;
 }
 
@@ -128,7 +128,7 @@
   height: 32px;
   padding: 0 10px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--stroke-input);
+  border: 1px solid var(--input-border);
   background: var(--bg-input);
   color: var(--text);
   font-size: 13px;
@@ -145,8 +145,8 @@
 
 .input:focus {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--input-border-focus);
+  box-shadow: 0 0 0 1px var(--input-border-focus);
 }
 
 .input:disabled {
@@ -314,7 +314,7 @@ textarea.input {
 
 .modal-title {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .modal-body {
@@ -549,23 +549,23 @@ textarea.input {
 .progress-track {
   height: 4px;
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--progress-track);
   overflow: hidden;
 }
 
 .progress-fill {
   height: 100%;
   border-radius: inherit;
-  background: var(--accent);
+  background: var(--progress-fill);
   transition: width 0.25s linear;
 }
 
 .progress-fill[data-tone="done"] {
-  background: var(--success);
+  background: var(--progress-fill-success);
 }
 
 .progress-fill[data-tone="danger"] {
-  background: var(--danger);
+  background: var(--progress-fill-danger);
 }
 
 .progress-fill[data-tone="muted"] {
@@ -649,7 +649,7 @@ textarea.input {
 
 .panel-title {
   font-size: 13.5px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .panel-sub {
@@ -664,7 +664,7 @@ textarea.input {
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-2);
   letter-spacing: 0.02em;
 }

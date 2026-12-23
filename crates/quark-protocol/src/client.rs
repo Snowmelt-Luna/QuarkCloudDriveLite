@@ -15,10 +15,10 @@ use url::Url;
 
 use crate::cookie::{merge_set_cookies, parse_cookie_header, serialize_cookie_header};
 use crate::endpoints::*;
-use crate::error::{ProtocolError, Result};
+use crate::error::{classify_api, ProtocolError, Result};
 use crate::model::*;
 
-const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 QuarkDiskRs/0.1";
+const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 QuarkCloudDriveLite/1.1";
 
 /// 客户端配置：默认指向夸克线上域名，测试时可整体指向本地 testkit。
 #[derive(Debug, Clone)]
@@ -198,11 +198,7 @@ impl QuarkClient {
 
     fn unpack<T>(env: ApiEnvelope<T>) -> Result<T> {
         if env.status != 200 || env.code != 0 {
-            return Err(ProtocolError::Api {
-                status: env.status,
-                code: env.code,
-                message: env.message,
-            });
+            return Err(classify_api(env.status, env.code, env.message));
         }
         env.data
             .ok_or_else(|| ProtocolError::MissingData(format!("status={}, path data", env.status)))
@@ -219,11 +215,11 @@ impl QuarkClient {
         let bytes = resp.bytes().await?;
         if !status.is_success() {
             let text = String::from_utf8_lossy(&bytes);
-            return Err(ProtocolError::Api {
-                status: status.as_u16() as i64,
-                code: -1,
-                message: format!("HTTP {status}: {}", truncate(&text, 200)),
-            });
+            return Err(classify_api(
+                status.as_u16() as i64,
+                -1,
+                format!("HTTP {status}: {}", truncate(&text, 200)),
+            ));
         }
         let env: ApiEnvelope<T> = serde_json::from_slice(&bytes)?;
         Ok(env)
@@ -243,19 +239,15 @@ impl QuarkClient {
         let bytes = resp.bytes().await?;
         if !status.is_success() {
             let text = String::from_utf8_lossy(&bytes);
-            return Err(ProtocolError::Api {
-                status: status.as_u16() as i64,
-                code: -1,
-                message: format!("HTTP {status}: {}", truncate(&text, 200)),
-            });
+            return Err(classify_api(
+                status.as_u16() as i64,
+                -1,
+                format!("HTTP {status}: {}", truncate(&text, 200)),
+            ));
         }
         let env: ApiEnvelope<Value> = serde_json::from_slice(&bytes)?;
         if env.status != 200 || env.code != 0 {
-            return Err(ProtocolError::Api {
-                status: env.status,
-                code: env.code,
-                message: env.message,
-            });
+            return Err(classify_api(env.status, env.code, env.message));
         }
         Ok(())
     }
